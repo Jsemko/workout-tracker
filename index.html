@@ -1458,6 +1458,7 @@
               '<div class="card-footer">' +
                 '<button class="mini-btn" onclick="addSet(\'' + encodedName + '\')">+ Set</button>' +
                 (mode === 'reps' ? '<button class="mini-btn" onclick="convertToWeighted(\'' + encodedName + '\')">+ lb</button>' : '') +
+                (mode === 'weighted' && ex._prevMode ? '<button class="mini-btn" onclick="revertFromWeighted(\'' + encodedName + '\')">− lb</button>' : '') +
                 '<input class="text-input note-inline" type="text" placeholder="Note (e.g. per side, RPE)…" value="' + escapeHtml(draft.note) + '" oninput="setExerciseNoteLocal(\'' + encodedName + '\', this.value)" onchange="updateExerciseNote(\'' + encodedName + '\', this.value)" />' +
               '</div>' +
             '</article>'
@@ -1802,9 +1803,75 @@
       window.convertToWeighted = function (encodedName) {
         const ex = findExerciseObj(encodedName);
         if (!ex) return;
+        const prevMode = resolveMode(ex);
+        if (!ex._prevMode) ex._prevMode = prevMode;
+        const existingDraft = state.workoutDrafts[draftKey(ex.name)];
         ex.mode = 'weighted';
         ex.defaultSets = 2;
-        delete state.workoutDrafts[draftKey(ex.name)];
+        if (existingDraft && Array.isArray(existingDraft.sets)) {
+          existingDraft.mode = 'weighted';
+        } else {
+          delete state.workoutDrafts[draftKey(ex.name)];
+        }
+        renderFeed();
+      };
+
+      window.revertFromWeighted = function (encodedName) {
+        const ex = findExerciseObj(encodedName);
+        if (!ex || !ex._prevMode) return;
+        const targetMode = ex._prevMode;
+        const existingDraft = state.workoutDrafts[draftKey(ex.name)];
+        ex.mode = targetMode;
+        delete ex._prevMode;
+
+        if (existingDraft && Array.isArray(existingDraft.sets)) {
+          if (targetMode === 'reps') {
+            existingDraft.mode = 'reps';
+            existingDraft.sets.forEach(function (s, idx) {
+              s.weight = '';
+              if (s.logged) {
+                queueMutation({
+                  type: 'upsert_log',
+                  entry: buildSetLogEntry(ex, existingDraft, s, idx),
+                });
+              }
+            });
+          } else {
+            const first = existingDraft.sets[0];
+            existingDraft.sets.slice(1).forEach(function (extra) {
+              if (extra.logged) queueMutation({ type: 'delete_log', entryId: extra.entryId });
+            });
+            state.workoutDrafts[draftKey(ex.name)] = {
+              mode: 'check',
+              entryId: first ? first.entryId : makeId('log'),
+              logged: Boolean(first && first.logged),
+              reps: first ? first.reps : '',
+              duration: '',
+              note: existingDraft.note || '',
+              expanded: false,
+            };
+            if (first && first.logged) {
+              queueMutation({
+                type: 'upsert_log',
+                entry: {
+                  entryId: first.entryId,
+                  timestamp: new Date().toISOString(),
+                  date: state.todayIso,
+                  day: state.selectedDay,
+                  category: ex.category,
+                  exercise: ex.name,
+                  set: 1,
+                  weight: '',
+                  reps: first.reps,
+                  duration: '',
+                  notes: existingDraft.note || '',
+                },
+              });
+            }
+          }
+        } else {
+          delete state.workoutDrafts[draftKey(ex.name)];
+        }
         renderFeed();
       };
 
