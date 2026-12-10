@@ -53,3 +53,19 @@ test('public repository contains zero personal data, sheet IDs, or secrets', () 
     }
   }
 });
+
+test('index.html resolveMode routes core exercises to reps and static planks/hangs to timed', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const fnMatch = html.match(/function resolveMode\(ex\)\s*\{[\s\S]*?\n\s*\}/);
+  assert.ok(fnMatch, 'resolveMode helper must exist in index.html');
+  const resolveMode = new Function('ex', fnMatch[0].replace(/^function resolveMode\(ex\)\s*\{/, '').replace(/\}$/, ''));
+
+  assert.equal(resolveMode({ category: 'Core', name: 'Dead Bug', mode: 'check' }), 'reps');
+  assert.equal(resolveMode({ category: 'Core', name: 'Side Plank Clamshell', mode: 'check' }), 'reps');
+  assert.equal(resolveMode({ category: 'Running Core', name: 'Copenhagen Plank', mode: 'check' }), 'timed');
+  assert.equal(resolveMode({ category: 'Ad-Hoc', name: 'Dead Hangs', mode: 'check' }), 'timed');
+  assert.equal(resolveMode({ category: 'Suggested', name: 'Russian Twists', mode: 'check' }), 'reps');
+  assert.equal(resolveMode({ category: 'Running Core', name: 'Split Squats', mode: 'check' }), 'reps');
+  assert.equal(resolveMode({ category: 'Suggested', name: 'Chin Tucks', mode: 'check' }), 'check');
+  assert.equal(resolveMode({ category: 'Heavy', name: 'Squat', mode: 'weighted' }), 'weighted');
+});

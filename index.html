@@ -507,6 +507,8 @@
     .sets-list { padding: 2px 12px 10px; display: flex; flex-direction: column; gap: 7px; }
     .set-row { display: grid; grid-template-columns: 28px 1fr 14px 1fr 44px; align-items: center; gap: 7px; }
     .set-row.has-remove { grid-template-columns: 26px 1fr 12px 1fr 44px 28px; }
+    .set-row.single { grid-template-columns: 28px 1fr 44px; }
+    .set-row.single.has-remove { grid-template-columns: 26px 1fr 44px 28px; }
     .set-num { font-size: 12px; font-weight: 700; color: var(--text-dim); text-align: center; font-variant-numeric: tabular-nums; }
     .x-sep { text-align: center; color: var(--text-dim); font-size: 13px; font-weight: 600; }
 
@@ -887,20 +889,43 @@
       function formatLastSummary(hist) {
         if (!hist || !hist.sets || !hist.sets.length) return '';
         const dateStr = formatShortDate(hist.date);
-        const setSummaries = hist.sets.map(function (s) {
-          if (s.weight !== '' && s.weight !== null && s.reps !== '' && s.reps !== null) {
-            return s.weight + '×' + s.reps;
-          }
-          if (s.duration !== '' && s.duration !== null && Number(s.duration) > 0) {
-            const sec = Number(s.duration);
-            return sec >= 300 ? Math.round(sec / 60) + 'm' : sec + 's';
-          }
-          if (s.reps !== '' && s.reps !== null) return s.reps + ' reps';
-          if (s.weight !== '' && s.weight !== null) return s.weight + ' lb';
-          return '✓';
+        const allRepsOnly = hist.sets.every(function (s) {
+          return (s.weight === '' || s.weight === null) && (s.reps !== '' && s.reps !== null);
         });
+        let summaryText;
+        if (allRepsOnly) {
+          summaryText = hist.sets.map(function (s) { return s.reps; }).join(', ') + ' reps';
+        } else {
+          const setSummaries = hist.sets.map(function (s) {
+            if (s.weight !== '' && s.weight !== null && s.reps !== '' && s.reps !== null) {
+              return s.weight + '×' + s.reps;
+            }
+            if (s.duration !== '' && s.duration !== null && Number(s.duration) > 0) {
+              const sec = Number(s.duration);
+              return sec >= 300 ? Math.round(sec / 60) + 'm' : sec + 's';
+            }
+            if (s.reps !== '' && s.reps !== null) return s.reps + ' reps';
+            if (s.weight !== '' && s.weight !== null) return s.weight + ' lb';
+            return '✓';
+          });
+          summaryText = setSummaries.join(', ');
+        }
         const note = hist.sets[0] && hist.sets[0].notes ? ' • ' + hist.sets[0].notes : '';
-        return 'Last ' + dateStr + ': <strong>' + escapeHtml(setSummaries.join(', ')) + '</strong>' + escapeHtml(note);
+        return 'Last ' + dateStr + ': <strong>' + escapeHtml(summaryText) + '</strong>' + escapeHtml(note);
+      }
+
+      function resolveMode(ex) {
+        const m = ex.mode || 'check';
+        if (m === 'weighted' || m === 'cardio' || m === 'reps' || m === 'timed') return m;
+        const name = String(ex.name || '');
+        const cat = String(ex.category || '');
+        if (/plank|hang|hold|isometric/i.test(name) && !/clamshell/i.test(name)) return 'timed';
+        if (cat === 'Core' || cat === 'Running Core' || /twist/i.test(name)) return 'reps';
+        return 'check';
+      }
+
+      function isMultiSetMode(mode) {
+        return mode === 'weighted' || mode === 'reps' || mode === 'timed';
       }
 
       /* Headless Apps Script JSON API client (CORS-simple text/plain POST) */
@@ -964,13 +989,14 @@
         const key = draftKey(ex.name);
         if (state.workoutDrafts[key]) return state.workoutDrafts[key];
 
+        const mode = resolveMode(ex);
         const hist = getHistory(ex.name);
         const todayEntries = ((state.server && state.server.todayLogs) || [])
           .filter(function (e) { return e.exercise === ex.name; })
           .sort(function (a, b) { return (a.set || 0) - (b.set || 0); });
 
         let draft;
-        if (ex.mode === 'cardio') {
+        if (mode === 'cardio') {
           const existing = todayEntries[0];
           const prev = hist && hist.sets && hist.sets[0];
           const cfg = getConfig();
@@ -995,11 +1021,12 @@
             avgHr: avgHr,
             note: cleanNote,
           };
-        } else if (ex.mode === 'weighted') {
+        } else if (isMultiSetMode(mode)) {
+          const baseSets = ex.defaultSets && ex.defaultSets >= 2 ? ex.defaultSets : 2;
           const numSets = Math.max(
-            ex.defaultSets || 2,
+            baseSets,
             todayEntries.length,
-            hist && hist.sets ? Math.min(hist.sets.length, 5) : 0
+            hist && hist.sets ? Math.min(hist.sets.length, 6) : 0
           );
           const sets = [];
           for (let i = 0; i < numSets; i++) {
@@ -1010,11 +1037,12 @@
               set: i + 1,
               weight: existing ? existing.weight : (prevSet && prevSet.weight !== '' ? prevSet.weight : ''),
               reps: existing ? existing.reps : (prevSet && prevSet.reps !== '' ? prevSet.reps : ''),
+              duration: existing ? existing.duration : (prevSet && prevSet.duration !== '' ? prevSet.duration : ''),
               logged: Boolean(existing),
             });
           }
           draft = {
-            mode: 'weighted',
+            mode: mode,
             sets: sets,
             note: (todayEntries[0] && todayEntries[0].notes) || '',
           };
@@ -1215,7 +1243,7 @@
       }
 
       function isExerciseComplete(ex, draft) {
-        return ex.mode === 'weighted'
+        return isMultiSetMode(resolveMode(ex))
           ? draft.sets.some(function (s) { return s.logged; })
           : Boolean(draft.logged);
       }
@@ -1343,6 +1371,7 @@
       }
 
       function renderExerciseCard(ex) {
+        const mode = resolveMode(ex);
         const draft = getOrInitDraft(ex);
         const hist = getHistory(ex.name);
         const lastHtml = formatLastSummary(hist);
@@ -1351,7 +1380,7 @@
         const encodedName = encodeURIComponent(ex.name);
         const cfg = getConfig();
 
-        if (ex.mode === 'cardio') {
+        if (mode === 'cardio') {
           const mods = cfg.cardioModalities.map(function (m) {
             return (
               '<button class="choice-pill' + (draft.modality === m ? ' active' : '') + '" onclick="setCardioField(\'' + encodedName + '\',\'modality\',\'' + escapeHtml(m) + '\')">' + escapeHtml(m) + '</button>'
@@ -1381,21 +1410,39 @@
           );
         }
 
-        if (ex.mode === 'weighted') {
+        if (isMultiSetMode(mode)) {
           const doneSets = draft.sets.filter(function (s) { return s.logged; }).length;
           const setRows = draft.sets.map(function (s, idx) {
             const hasRemove = draft.sets.length > 1;
+            if (mode === 'weighted') {
+              return (
+                '<div class="set-row' + (s.logged ? ' logged' : '') + (hasRemove ? ' has-remove' : '') + '">' +
+                  '<span class="set-num">' + (idx + 1) + '</span>' +
+                  '<input class="num-input" type="number" step="0.5" placeholder="lb" value="' + escapeHtml(s.weight) + '" oninput="updateSetField(\'' + encodedName + '\',' + idx + ',\'weight\',this.value)" />' +
+                  '<span class="x-sep">×</span>' +
+                  '<input class="num-input" type="number" inputmode="numeric" placeholder="reps" value="' + escapeHtml(s.reps) + '" oninput="updateSetField(\'' + encodedName + '\',' + idx + ',\'reps\',this.value)" />' +
+                  '<button class="set-check-btn" onclick="toggleSetDone(\'' + encodedName + '\',' + idx + ')" aria-label="Complete set">✓</button>' +
+                  (hasRemove ? '<button class="set-del-btn" onclick="removeSet(\'' + encodedName + '\',' + idx + ')" title="Remove set">×</button>' : '') +
+                '</div>'
+              );
+            }
+            const fieldName = mode === 'timed' ? 'duration' : 'reps';
+            const placeholder = mode === 'timed' ? 'sec (hold)' : 'reps';
+            const val = mode === 'timed' ? s.duration : s.reps;
             return (
-              '<div class="set-row' + (s.logged ? ' logged' : '') + (hasRemove ? ' has-remove' : '') + '">' +
+              '<div class="set-row single' + (s.logged ? ' logged' : '') + (hasRemove ? ' has-remove' : '') + '">' +
                 '<span class="set-num">' + (idx + 1) + '</span>' +
-                '<input class="num-input" type="number" step="0.5" placeholder="lb" value="' + escapeHtml(s.weight) + '" oninput="updateSetField(\'' + encodedName + '\',' + idx + ',\'weight\',this.value)" />' +
-                '<span class="x-sep">×</span>' +
-                '<input class="num-input" type="number" inputmode="numeric" placeholder="reps" value="' + escapeHtml(s.reps) + '" oninput="updateSetField(\'' + encodedName + '\',' + idx + ',\'reps\',this.value)" />' +
+                '<input class="num-input" type="number" inputmode="numeric" placeholder="' + placeholder + '" value="' + escapeHtml(val) + '" oninput="updateSetField(\'' + encodedName + '\',' + idx + ',\'' + fieldName + '\',this.value)" />' +
                 '<button class="set-check-btn" onclick="toggleSetDone(\'' + encodedName + '\',' + idx + ')" aria-label="Complete set">✓</button>' +
                 (hasRemove ? '<button class="set-del-btn" onclick="removeSet(\'' + encodedName + '\',' + idx + ')" title="Remove set">×</button>' : '') +
               '</div>'
             );
           }).join('');
+
+          const emptyLast =
+            mode === 'weighted'
+              ? 'No prior weight logged yet'
+              : (mode === 'timed' ? 'No prior hold logged yet' : 'No prior reps logged yet');
 
           return (
             '<article class="ex-card' + (done ? ' is-done' : '') + '">' +
@@ -1403,14 +1450,15 @@
                 '<div class="ex-info">' +
                   '<div class="ex-name-row"><span class="ex-name">' + safeName + '</span><span class="ex-time">' + (ex.estMinutes ? ex.estMinutes + 'm' : '') + '</span></div>' +
                   (ex.cue ? '<div class="ex-cue">' + escapeHtml(ex.cue) + '</div>' : '') +
-                  (lastHtml ? '<div class="ex-last">' + lastHtml + '</div>' : '<div class="ex-last">No prior weight logged yet</div>') +
+                  (lastHtml ? '<div class="ex-last">' + lastHtml + '</div>' : '<div class="ex-last">' + emptyLast + '</div>') +
                 '</div>' +
                 '<span class="status-badge">' + doneSets + '/' + draft.sets.length + '</span>' +
               '</div>' +
               '<div class="sets-list">' + setRows + '</div>' +
               '<div class="card-footer">' +
                 '<button class="mini-btn" onclick="addSet(\'' + encodedName + '\')">+ Set</button>' +
-                '<input class="text-input note-inline" type="text" placeholder="Note (e.g. RPE, form)…" value="' + escapeHtml(draft.note) + '" oninput="setExerciseNoteLocal(\'' + encodedName + '\', this.value)" onchange="updateExerciseNote(\'' + encodedName + '\', this.value)" />' +
+                (mode === 'reps' ? '<button class="mini-btn" onclick="convertToWeighted(\'' + encodedName + '\')">+ lb</button>' : '') +
+                '<input class="text-input note-inline" type="text" placeholder="Note (e.g. per side, RPE)…" value="' + escapeHtml(draft.note) + '" oninput="setExerciseNoteLocal(\'' + encodedName + '\', this.value)" onchange="updateExerciseNote(\'' + encodedName + '\', this.value)" />' +
               '</div>' +
             '</article>'
           );
@@ -1760,6 +1808,23 @@
         renderFeed();
       };
 
+      function buildSetLogEntry(ex, draft, s, idx) {
+        const mode = resolveMode(ex);
+        return {
+          entryId: s.entryId,
+          timestamp: new Date().toISOString(),
+          date: state.todayIso,
+          day: state.selectedDay,
+          category: ex.category,
+          exercise: ex.name,
+          set: idx + 1,
+          weight: mode === 'weighted' ? s.weight : '',
+          reps: (mode === 'weighted' || mode === 'reps') ? s.reps : '',
+          duration: mode === 'timed' ? s.duration : '',
+          notes: draft.note,
+        };
+      }
+
       window.updateSetField = function (encodedName, idx, field, value) {
         const ex = findExerciseObj(encodedName);
         if (!ex) return;
@@ -1770,19 +1835,7 @@
         if (s.logged) {
           queueMutation({
             type: 'upsert_log',
-            entry: {
-              entryId: s.entryId,
-              timestamp: new Date().toISOString(),
-              date: state.todayIso,
-              day: state.selectedDay,
-              category: ex.category,
-              exercise: ex.name,
-              set: idx + 1,
-              weight: s.weight,
-              reps: s.reps,
-              duration: '',
-              notes: draft.note,
-            },
+            entry: buildSetLogEntry(ex, draft, s, idx),
           });
         }
       };
@@ -1797,21 +1850,10 @@
         if (s.logged) {
           queueMutation({
             type: 'upsert_log',
-            entry: {
-              entryId: s.entryId,
-              timestamp: new Date().toISOString(),
-              date: state.todayIso,
-              day: state.selectedDay,
-              category: ex.category,
-              exercise: ex.name,
-              set: idx + 1,
-              weight: s.weight,
-              reps: s.reps,
-              duration: '',
-              notes: draft.note,
-            },
+            entry: buildSetLogEntry(ex, draft, s, idx),
           });
-          state.timer.suggestedSec = ex.category === 'Heavy' ? 180 : 90;
+          const mode = resolveMode(ex);
+          state.timer.suggestedSec = ex.category === 'Heavy' ? 180 : (mode === 'weighted' ? 90 : 60);
           renderTimer();
         } else {
           queueMutation({ type: 'delete_log', entryId: s.entryId });
@@ -1823,8 +1865,15 @@
         const ex = findExerciseObj(encodedName);
         if (!ex) return;
         const draft = getOrInitDraft(ex);
-        const prev = draft.sets[draft.sets.length - 1] || { weight: '', reps: '' };
-        draft.sets.push({ entryId: makeId('log'), set: draft.sets.length + 1, weight: prev.weight, reps: prev.reps, logged: false });
+        const prev = draft.sets[draft.sets.length - 1] || { weight: '', reps: '', duration: '' };
+        draft.sets.push({
+          entryId: makeId('log'),
+          set: draft.sets.length + 1,
+          weight: prev.weight,
+          reps: prev.reps,
+          duration: prev.duration || '',
+          logged: false,
+        });
         renderFeed();
       };
 
@@ -1853,19 +1902,7 @@
           if (s.logged) {
             queueMutation({
               type: 'upsert_log',
-              entry: {
-                entryId: s.entryId,
-                timestamp: new Date().toISOString(),
-                date: state.todayIso,
-                day: state.selectedDay,
-                category: ex.category,
-                exercise: ex.name,
-                set: idx + 1,
-                weight: s.weight,
-                reps: s.reps,
-                duration: '',
-                notes: draft.note,
-              },
+              entry: buildSetLogEntry(ex, draft, s, idx),
             });
           }
         });
@@ -2018,14 +2055,20 @@
           ? (q ? '' : '<div class="empty-state">No workouts logged yet.</div>')
           : filteredSessions.map(function (sess) {
               const lines = sess.exercises.map(function (ex) {
-                const summary = ex.sets.map(function (s) {
-                  if (s.weight !== '' && s.reps !== '') return s.weight + '×' + s.reps;
-                  if (s.duration !== '' && Number(s.duration) > 0) {
-                    const d = Number(s.duration);
-                    return d >= 300 ? Math.round(d / 60) + 'm' : d + 's';
-                  }
-                  return '✓';
-                }).join(', ');
+                const allRepsOnly = ex.sets.every(function (s) {
+                  return (s.weight === '' || s.weight === null) && (s.reps !== '' && s.reps !== null);
+                });
+                const summary = allRepsOnly
+                  ? ex.sets.map(function (s) { return s.reps; }).join(', ') + ' reps'
+                  : ex.sets.map(function (s) {
+                      if (s.weight !== '' && s.reps !== '') return s.weight + '×' + s.reps;
+                      if (s.duration !== '' && Number(s.duration) > 0) {
+                        const d = Number(s.duration);
+                        return d >= 300 ? Math.round(d / 60) + 'm' : d + 's';
+                      }
+                      if (s.reps !== '' && s.reps !== null) return s.reps + ' reps';
+                      return '✓';
+                    }).join(', ');
                 return '<div class="hist-line"><strong>' + escapeHtml(ex.name) + '</strong><span>' + escapeHtml(summary) + '</span></div>';
               }).join('');
               return (
