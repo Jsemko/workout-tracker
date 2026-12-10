@@ -69,3 +69,13 @@ test('index.html resolveMode routes core exercises to reps and static planks/han
   assert.equal(resolveMode({ category: 'Suggested', name: 'Chin Tucks', mode: 'check' }), 'check');
   assert.equal(resolveMode({ category: 'Heavy', name: 'Squat', mode: 'weighted' }), 'weighted');
 });
+
+test('service worker revalidates HTTP cache and UI exposes undo-weight + force-update controls', () => {
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(sw.includes("cache: 'no-cache'"), 'sw.js must bypass GitHub Pages max-age HTTP cache');
+
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.ok(html.includes("updateViaCache: 'none'"), 'index.html must register SW with updateViaCache: none');
+  assert.ok(html.includes('revertFromWeighted'), 'index.html must include revertFromWeighted undo handler');
+  assert.ok(html.includes('forceAppUpdate'), 'index.html must expose forceAppUpdate in Settings');
+});

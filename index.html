@@ -758,8 +758,32 @@
 
   <script>
     (function () {
+      const APP_VERSION = 'v1.4';
+      if (window.location.search && window.history && window.history.replaceState) {
+        try {
+          const params = new URLSearchParams(window.location.search);
+          if (params.has('v')) {
+            params.delete('v');
+            const qs = params.toString();
+            window.history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
+          }
+        } catch (e) {}
+      }
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('./sw.js').catch(function () {});
+        const hadController = Boolean(navigator.serviceWorker.controller);
+        navigator.serviceWorker
+          .register('./sw.js', { updateViaCache: 'none' })
+          .then(function (reg) { reg.update().catch(function () {}); })
+          .catch(function () {});
+        if (hadController) {
+          let reloaded = false;
+          navigator.serviceWorker.addEventListener('controllerchange', function () {
+            if (!reloaded) {
+              reloaded = true;
+              window.location.reload();
+            }
+          });
+        }
       }
 
       const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -1043,6 +1067,7 @@
           }
           draft = {
             mode: mode,
+            prevMode: ex._prevMode || '',
             sets: sets,
             note: (todayEntries[0] && todayEntries[0].notes) || '',
           };
@@ -1458,7 +1483,7 @@
               '<div class="card-footer">' +
                 '<button class="mini-btn" onclick="addSet(\'' + encodedName + '\')">+ Set</button>' +
                 (mode === 'reps' ? '<button class="mini-btn" onclick="convertToWeighted(\'' + encodedName + '\')">+ lb</button>' : '') +
-                (mode === 'weighted' && ex._prevMode ? '<button class="mini-btn" onclick="revertFromWeighted(\'' + encodedName + '\')">− lb</button>' : '') +
+                (mode === 'weighted' && (ex._prevMode || draft.prevMode) ? '<button class="mini-btn" onclick="revertFromWeighted(\'' + encodedName + '\')">− lb</button>' : '') +
                 '<input class="text-input note-inline" type="text" placeholder="Note (e.g. per side, RPE)…" value="' + escapeHtml(draft.note) + '" oninput="setExerciseNoteLocal(\'' + encodedName + '\', this.value)" onchange="updateExerciseNote(\'' + encodedName + '\', this.value)" />' +
               '</div>' +
             '</article>'
@@ -1672,8 +1697,26 @@
           (hasCreds()
             ? '<button class="mini-btn" style="padding:10px;text-align:center;" onclick="copyMagicLink()">Copy 1-Tap Setup Link (for another device)</button>' +
               '<button class="danger-btn" onclick="disconnectSheet()">Disconnect &amp; Clear Local Cache</button>'
-            : '');
+            : '') +
+          '<div style="border-top:1px solid var(--border);padding-top:10px;margin-top:2px;display:flex;align-items:center;justify-content:space-between;gap:10px;">' +
+            '<span style="font-size:12px;color:var(--text-dim);">App version: <strong style="color:var(--text-muted);">' + escapeHtml(APP_VERSION) + '</strong></span>' +
+            '<button class="mini-btn" onclick="forceAppUpdate()">Force Update App</button>' +
+          '</div>';
         modal.classList.remove('hidden');
+      };
+
+      window.forceAppUpdate = async function () {
+        try {
+          if ('caches' in window) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map(function (k) { return caches.delete(k); }));
+          }
+          if ('serviceWorker' in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map(function (r) { return r.unregister(); }));
+          }
+        } catch (e) {}
+        window.location.replace(window.location.pathname + '?v=' + Date.now());
       };
 
       window.closeSettings = function () {
@@ -1810,6 +1853,7 @@
         ex.defaultSets = 2;
         if (existingDraft && Array.isArray(existingDraft.sets)) {
           existingDraft.mode = 'weighted';
+          existingDraft.prevMode = ex._prevMode;
         } else {
           delete state.workoutDrafts[draftKey(ex.name)];
         }
@@ -1818,11 +1862,13 @@
 
       window.revertFromWeighted = function (encodedName) {
         const ex = findExerciseObj(encodedName);
-        if (!ex || !ex._prevMode) return;
-        const targetMode = ex._prevMode;
+        if (!ex) return;
         const existingDraft = state.workoutDrafts[draftKey(ex.name)];
+        const targetMode = ex._prevMode || (existingDraft && existingDraft.prevMode);
+        if (!targetMode) return;
         ex.mode = targetMode;
         delete ex._prevMode;
+        if (existingDraft) delete existingDraft.prevMode;
 
         if (existingDraft && Array.isArray(existingDraft.sets)) {
           if (targetMode === 'reps') {

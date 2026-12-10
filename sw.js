@@ -1,4 +1,4 @@
-const CACHE_NAME = 'workout-pwa-shell-v3';
+const CACHE_NAME = 'workout-pwa-shell-v4';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -9,7 +9,15 @@ const SHELL_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        SHELL_ASSETS.map((asset) =>
+          fetch(new Request(asset, { cache: 'no-cache' }))
+            .then((res) => (res.ok ? cache.put(asset, res) : null))
+            .catch(() => null)
+        )
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -35,13 +43,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML/navigation so pushed updates arrive immediately, with instant offline fallback
+  // Network-first with HTTP revalidation (bypasses GitHub Pages 10-min max-age=600)
   if (event.request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/')) {
     event.respondWith(
-      fetch(event.request)
+      fetch(new Request(event.request.url, { cache: 'no-cache' }))
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
           return res;
         })
         .catch(() => caches.match(event.request).then((hit) => hit || caches.match('./index.html')))
@@ -52,10 +62,12 @@ self.addEventListener('fetch', (event) => {
   // Stale-while-revalidate for static assets (manifest, icons)
   event.respondWith(
     caches.match(event.request).then((cached) => {
-      const networkFetch = fetch(event.request)
+      const networkFetch = fetch(new Request(event.request.url, { cache: 'no-cache' }))
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
           return res;
         })
         .catch(() => cached);
