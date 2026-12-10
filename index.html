@@ -1,0 +1,2072 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1116" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <title>Workout Tracker</title>
+  <style>
+    :root {
+      --bg: #0b1116;
+      --surface: #131c24;
+      --surface-2: #19242e;
+      --input: #0e161d;
+      --border: #243342;
+      --border-strong: #32475b;
+      --text: #edf3f8;
+      --text-muted: #8ea1b2;
+      --text-dim: #627586;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --green: #10b981;
+      --green-soft: rgba(16, 185, 129, 0.16);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.16);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.16);
+      --radius: 14px;
+      --radius-sm: 10px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Roboto", "Segoe UI", sans-serif;
+      font-size: 15px;
+      line-height: 1.35;
+      overscroll-behavior-y: contain;
+    }
+
+    body {
+      padding-bottom: 92px;
+    }
+
+    .app {
+      max-width: 560px;
+      margin: 0 auto;
+    }
+
+    /* Sticky Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(11, 17, 22, 0.94);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
+    }
+
+    .topbar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .brand-title {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+
+    .sync-pill.synced {
+      border-color: rgba(16, 185, 129, 0.35);
+      background: var(--green-soft);
+      color: #6ee7b7;
+    }
+
+    .sync-pill.syncing {
+      border-color: rgba(56, 189, 248, 0.35);
+      background: var(--accent-soft);
+      color: #7dd3fc;
+    }
+
+    .sync-pill.pending {
+      border-color: rgba(245, 158, 11, 0.45);
+      background: var(--amber-soft);
+      color: #fcd34d;
+    }
+
+    .sync-pill.error {
+      border-color: rgba(239, 68, 68, 0.45);
+      background: var(--red-soft);
+      color: #fca5a5;
+    }
+
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 15px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.95);
+    }
+
+    /* 7-Day Selector */
+    .day-strip {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 5px;
+      margin-bottom: 10px;
+    }
+
+    .day-pill {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      border-radius: 10px;
+      padding: 6px 2px;
+      text-align: center;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      font-family: inherit;
+    }
+
+    .day-pill .d-name {
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .day-pill .d-min {
+      font-size: 10px;
+      color: var(--text-dim);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .day-pill.is-today {
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+
+    .day-pill.is-today .d-name::after {
+      content: "";
+      display: inline-block;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--accent);
+      margin-left: 3px;
+      vertical-align: middle;
+    }
+
+    .day-pill.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    .day-pill.active .d-min {
+      color: #bae6fd;
+    }
+
+    /* Progress Bar */
+    .progress-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .progress-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .progress-meta strong {
+      color: var(--text);
+    }
+
+    .progress-track {
+      height: 6px;
+      background: var(--surface-2);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent), var(--green));
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+
+    /* Main Feed */
+    .feed {
+      padding: 12px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Setup Card */
+    .setup-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 16px;
+      margin: 18px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .setup-card h2 {
+      margin: 0;
+      font-size: 18px;
+    }
+
+    .setup-card p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .err-banner {
+      background: var(--red-soft);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+      padding: 9px 11px;
+      border-radius: 10px;
+      font-size: 12px;
+    }
+
+    /* Daily Check-In */
+    .checkin-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .checkin-header {
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      padding: 11px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .checkin-summary {
+      color: var(--text-muted);
+      font-weight: 500;
+      font-size: 12px;
+    }
+
+    .checkin-body {
+      padding: 4px 14px 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .field-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+      display: block;
+    }
+
+    .pain-scale {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 5px;
+    }
+
+    .pain-btn {
+      height: 36px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--input);
+      color: var(--text-muted);
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .pain-btn.sel-low { background: var(--green-soft); border-color: var(--green); color: #6ee7b7; }
+    .pain-btn.sel-med { background: var(--amber-soft); border-color: var(--amber); color: #fcd34d; }
+    .pain-btn.sel-high { background: var(--red-soft); border-color: var(--red); color: #fca5a5; }
+
+    .checkin-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.2fr;
+      gap: 10px;
+    }
+
+    .pill-group {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .choice-pill {
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--input);
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .choice-pill.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #bae6fd;
+    }
+
+    /* Section Headers */
+    .cat-section { display: flex; flex-direction: column; gap: 8px; }
+    .cat-header { display: flex; align-items: center; justify-content: space-between; padding: 4px 2px 0; }
+    .cat-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+    .cat-count { font-size: 11px; font-weight: 600; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+
+    /* Exercise Cards */
+    .ex-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .ex-card.is-done {
+      border-color: rgba(16, 185, 129, 0.42);
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.07), var(--surface));
+    }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px;
+      min-height: 56px;
+    }
+
+    .check-tap-area {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+      min-width: 0;
+    }
+
+    .check-circle {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 2px solid var(--border-strong);
+      background: var(--input);
+      color: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 800;
+      flex-shrink: 0;
+      transition: all 0.15s ease;
+    }
+
+    .ex-card.is-done .check-circle {
+      background: var(--green);
+      border-color: var(--green);
+      color: #042f22;
+    }
+
+    .ex-info { flex: 1; min-width: 0; }
+    .ex-name-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .ex-name { font-size: 15px; font-weight: 650; color: var(--text); word-break: break-word; }
+    .ex-card.is-done .check-row .ex-name { color: #a7f3d0; }
+    .ex-time { font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+    .ex-cue { font-size: 12px; color: #7dd3fc; margin-top: 2px; opacity: 0.9; }
+    .ex-last { font-size: 12px; color: var(--text-muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .ex-last strong { color: #cbd5e1; font-weight: 600; }
+
+    .more-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-dim);
+      font-size: 16px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .check-extra {
+      padding: 0 12px 12px 54px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .weighted-head {
+      padding: 12px 14px 8px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .status-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    .ex-card.is-done .status-badge { background: var(--green-soft); color: #6ee7b7; }
+
+    .sets-list { padding: 2px 12px 10px; display: flex; flex-direction: column; gap: 7px; }
+    .set-row { display: grid; grid-template-columns: 28px 1fr 14px 1fr 44px; align-items: center; gap: 7px; }
+    .set-row.has-remove { grid-template-columns: 26px 1fr 12px 1fr 44px 28px; }
+    .set-num { font-size: 12px; font-weight: 700; color: var(--text-dim); text-align: center; font-variant-numeric: tabular-nums; }
+    .x-sep { text-align: center; color: var(--text-dim); font-size: 13px; font-weight: 600; }
+
+    .num-input, .text-input, .select-input {
+      width: 100%;
+      background: var(--input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      padding: 10px;
+      font-size: 15px;
+      font-family: inherit;
+      font-variant-numeric: tabular-nums;
+      outline: none;
+    }
+
+    .num-input { text-align: center; font-weight: 600; min-height: 44px; }
+    .num-input:focus, .text-input:focus, .select-input:focus { border-color: var(--accent); }
+    .set-row.logged .num-input { border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.07); }
+
+    .set-check-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text-muted);
+      font-size: 18px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .set-row.logged .set-check-btn { background: var(--green); border-color: var(--green); color: #042f22; }
+    .set-del-btn { width: 28px; height: 36px; border: none; background: transparent; color: var(--text-dim); font-size: 16px; cursor: pointer; }
+
+    .card-footer { padding: 0 12px 11px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .mini-btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .note-inline { flex: 1; min-width: 140px; padding: 6px 10px; font-size: 12px; min-height: 32px; }
+    .cardio-body { padding: 4px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+    .cardio-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+    .primary-btn {
+      width: 100%;
+      min-height: 44px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
+      color: #e0f2fe;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .primary-btn.done { background: var(--green); border-color: var(--green); color: #042f22; }
+    .danger-btn {
+      background: var(--red-soft);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+      border-radius: var(--radius-sm);
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    /* Ad-Hoc Card */
+    .adhoc-card {
+      background: var(--surface);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .adhoc-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
+    .quick-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .quick-chip {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .adhoc-custom-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+
+    /* Sticky Bottom Rest Timer Dock */
+    .timer-dock {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 40;
+      background: rgba(15, 23, 30, 0.96);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+      padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .timer-inner { max-width: 560px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .timer-presets { display: flex; align-items: center; gap: 6px; }
+    .timer-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin-right: 2px; }
+
+    .timer-chip {
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .timer-chip.suggested { border-color: var(--accent); background: var(--accent-soft); color: #bae6fd; }
+    .timer-running { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 10px; }
+    .timer-display { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--accent); }
+    .timer-display.done { color: var(--green); }
+    .timer-controls { display: flex; gap: 6px; }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(0, 0, 0, 0.72);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .modal-sheet {
+      width: 100%;
+      max-width: 560px;
+      max-height: 84vh;
+      background: var(--surface);
+      border-top-left-radius: 18px;
+      border-top-right-radius: 18px;
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .modal-head { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+    .modal-title { font-size: 16px; font-weight: 700; }
+    .modal-body { padding: 12px 16px 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+
+    .hist-day { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+    .hist-day-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+    .hist-line { font-size: 12px; color: var(--text-muted); padding: 3px 0; border-top: 1px solid rgba(255, 255, 255, 0.05); display: flex; justify-content: space-between; gap: 10px; }
+    .hist-line strong { color: var(--text); font-weight: 600; }
+    .empty-state { text-align: center; padding: 28px 16px; color: var(--text-muted); font-size: 14px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar" id="topBar">
+      <div class="topbar-row">
+        <div class="brand">
+          <div class="brand-title">
+            <span id="appTitle">Workout</span>
+            <span id="dateLabel" style="font-weight:500;color:var(--text-muted);font-size:14px;"></span>
+          </div>
+          <div class="brand-sub" id="scheduleSub">Connect your Google Sheet</div>
+        </div>
+        <div class="header-actions">
+          <button id="syncPill" class="sync-pill" onclick="flushQueue(true)">
+            <span id="syncText">Not linked</span>
+          </button>
+          <button class="icon-btn" title="History" onclick="openHistory()">⏱</button>
+          <button class="icon-btn" title="Refresh" onclick="loadFromServer(true)">↻</button>
+          <button class="icon-btn" title="Connection Settings" onclick="openSettings()">⚙</button>
+        </div>
+      </div>
+
+      <div class="day-strip hidden" id="dayStrip"></div>
+
+      <div class="progress-wrap hidden" id="progressWrap">
+        <div class="progress-meta">
+          <span id="progressCount"><strong>0 / 0</strong> completed</span>
+          <span id="progressTime">0m est.</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+        </div>
+      </div>
+    </header>
+
+    <main id="feed"></main>
+  </div>
+
+  <!-- Sticky Rest Timer Dock -->
+  <div class="timer-dock hidden" id="timerDockWrap">
+    <div class="timer-inner" id="timerDock"></div>
+  </div>
+
+  <!-- History Modal -->
+  <div id="historyModal" class="modal-backdrop hidden" onclick="if(event.target===this)closeHistory()">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div class="modal-title">Recent History &amp; Last Weights</div>
+        <button class="icon-btn" onclick="closeHistory()">✕</button>
+      </div>
+      <div class="modal-body" id="historyBody"></div>
+    </div>
+  </div>
+
+  <!-- Settings / Connection Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" onclick="if(event.target===this)closeSettings()">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div class="modal-title">Google Sheet Connection</div>
+        <button class="icon-btn" onclick="closeSettings()">✕</button>
+      </div>
+      <div class="modal-body" id="settingsBody"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js').catch(function () {});
+      }
+
+      const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const CAT_ORDER = ['Heavy', 'Lower Body', 'Upper Body', 'Running Core', 'Core', 'Calves', 'Suggested', 'Runs', 'Ad-Hoc'];
+
+      const DEFAULT_CONFIG = {
+        appTitle: 'Workout',
+        checkinLabels: {
+          painLabel: 'Soreness / Pain (0-10)',
+          painShort: 'Pain',
+          bonusLabel: 'Nutrition Target',
+          bonusShort: 'Nutrition',
+          bonusOptions: ['Done', 'Partial', 'N/A'],
+          notePlaceholder: 'Sleep, soreness, recovery notes…',
+        },
+        cardioModalities: ['Run', 'Elliptical', 'Bike', 'Other'],
+        quickAdHoc: [
+          { name: 'Dead Hangs', category: 'Ad-Hoc', mode: 'check', defaultSets: 1, cue: 'Log hold seconds' },
+          { name: 'Mobility Drill', category: 'Ad-Hoc', mode: 'check', defaultSets: 1, cue: '' },
+          { name: 'Loaded Carries', category: 'Ad-Hoc', mode: 'weighted', defaultSets: 2, cue: '' },
+        ],
+      };
+
+      const CREDS_KEY = 'workout_pwa_creds_v1';
+      const CACHE_KEY = 'workout_pwa_state_v1';
+      const QUEUE_KEY = 'workout_pwa_queue_v1';
+
+      function localDateIso() {
+        const d = new Date();
+        return (
+          d.getFullYear() + '-' +
+          String(d.getMonth() + 1).padStart(2, '0') + '-' +
+          String(d.getDate()).padStart(2, '0')
+        );
+      }
+
+      function loadJson(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (e) {
+          return fallback;
+        }
+      }
+
+      function saveJson(key, val) {
+        try {
+          localStorage.setItem(key, JSON.stringify(val));
+        } catch (e) {}
+      }
+
+      // Support 1-tap magic setup via URL #url=...&token=... (kept strictly client-side)
+      function consumeFragmentCreds() {
+        if (!window.location.hash || window.location.hash.length < 2) return null;
+        try {
+          const params = new URLSearchParams(window.location.hash.slice(1));
+          const url = (params.get('url') || '').trim();
+          const token = (params.get('token') || '').trim();
+          if (url && token) {
+            const creds = { apiUrl: url, apiToken: token };
+            saveJson(CREDS_KEY, creds);
+            if (window.history && window.history.replaceState) {
+              window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            }
+            return creds;
+          }
+        } catch (e) {}
+        return null;
+      }
+
+      const initialCreds = consumeFragmentCreds() || loadJson(CREDS_KEY, { apiUrl: '', apiToken: '' });
+
+      const state = {
+        creds: initialCreds,
+        server: null,
+        selectedDay: '',
+        todayIso: localDateIso(),
+        todayDay: DAYS[new Date().getDay()],
+        workoutDrafts: {},
+        adHocExercises: {},
+        checkinOpen: false,
+        checkin: { pfPain: '', bodyweight: '', snacks: '', notes: '', saved: false },
+        queue: loadJson(QUEUE_KEY, []),
+        syncing: false,
+        syncError: null,
+        connectError: '',
+        connecting: false,
+        timer: { running: false, remainingSec: 0, totalSec: 0, suggestedSec: 0, intervalId: null },
+      };
+
+      function getConfig() {
+        const sc = (state.server && state.server.config) || {};
+        return {
+          appTitle: sc.appTitle || DEFAULT_CONFIG.appTitle,
+          checkinLabels: Object.assign({}, DEFAULT_CONFIG.checkinLabels, sc.checkinLabels || {}),
+          cardioModalities: (sc.cardioModalities && sc.cardioModalities.length) ? sc.cardioModalities : DEFAULT_CONFIG.cardioModalities,
+          quickAdHoc: (sc.quickAdHoc && sc.quickAdHoc.length) ? sc.quickAdHoc : DEFAULT_CONFIG.quickAdHoc,
+        };
+      }
+
+      function hasCreds() {
+        return Boolean(state.creds && state.creds.apiUrl && state.creds.apiToken);
+      }
+
+      function makeId(prefix) {
+        return prefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+      }
+
+      function escapeHtml(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function formatShortDate(iso) {
+        if (!iso) return '';
+        const parts = iso.split('-').map(Number);
+        if (parts.length !== 3) return iso;
+        const d = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
+        return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      }
+
+      function formatLastSummary(hist) {
+        if (!hist || !hist.sets || !hist.sets.length) return '';
+        const dateStr = formatShortDate(hist.date);
+        const setSummaries = hist.sets.map(function (s) {
+          if (s.weight !== '' && s.weight !== null && s.reps !== '' && s.reps !== null) {
+            return s.weight + '×' + s.reps;
+          }
+          if (s.duration !== '' && s.duration !== null && Number(s.duration) > 0) {
+            const sec = Number(s.duration);
+            return sec >= 300 ? Math.round(sec / 60) + 'm' : sec + 's';
+          }
+          if (s.reps !== '' && s.reps !== null) return s.reps + ' reps';
+          if (s.weight !== '' && s.weight !== null) return s.weight + ' lb';
+          return '✓';
+        });
+        const note = hist.sets[0] && hist.sets[0].notes ? ' • ' + hist.sets[0].notes : '';
+        return 'Last ' + dateStr + ': <strong>' + escapeHtml(setSummaries.join(', ')) + '</strong>' + escapeHtml(note);
+      }
+
+      /* Headless Apps Script JSON API client (CORS-simple text/plain POST) */
+      async function callApi(action, extraBody, overrideCreds) {
+        const creds = overrideCreds || state.creds;
+        if (!creds || !creds.apiUrl || !creds.apiToken) {
+          throw new Error('Missing Apps Script URL or API Token');
+        }
+        const res = await fetch(creds.apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(Object.assign({ token: creds.apiToken, action: action }, extraBody || {})),
+          redirect: 'follow',
+        });
+        if (!res.ok) {
+          throw new Error('HTTP ' + res.status);
+        }
+        const text = await res.text();
+        let json;
+        try {
+          json = JSON.parse(text);
+        } catch (e) {
+          throw new Error('Unexpected response — verify Web App is deployed with "Who has access: Anyone"');
+        }
+        if (!json.ok) {
+          throw new Error(json.error || 'API error');
+        }
+        return json;
+      }
+
+      function draftKey(exerciseName) {
+        return state.todayIso + '::' + exerciseName;
+      }
+
+      function getHistory(exerciseName) {
+        return (state.server && state.server.historyByExercise && state.server.historyByExercise[exerciseName]) || null;
+      }
+
+      function parseCardioNote(raw) {
+        const cfg = getConfig();
+        const out = { modality: cfg.cardioModalities[0] || 'Run', avgHr: '', note: '' };
+        if (!raw) return out;
+        const mMod = raw.match(/Modality:\s*([^|]+)/i);
+        const mHr = raw.match(/HR:\s*(\d+)/i);
+        const mNote = raw.match(/Note:\s*(.+)$/i);
+        if (mMod) out.modality = mMod[1].trim();
+        if (mHr) out.avgHr = mHr[1].trim();
+        if (mNote) out.note = mNote[1].trim();
+        else if (!mMod && !mHr) out.note = raw;
+        return out;
+      }
+
+      function buildCardioNote(modality, avgHr, note) {
+        const parts = ['Modality: ' + (modality || 'Cardio')];
+        if (avgHr) parts.push('HR: ' + avgHr + ' bpm');
+        if (note && note.trim()) parts.push('Note: ' + note.trim());
+        return parts.join(' | ');
+      }
+
+      function getOrInitDraft(ex) {
+        const key = draftKey(ex.name);
+        if (state.workoutDrafts[key]) return state.workoutDrafts[key];
+
+        const hist = getHistory(ex.name);
+        const todayEntries = ((state.server && state.server.todayLogs) || [])
+          .filter(function (e) { return e.exercise === ex.name; })
+          .sort(function (a, b) { return (a.set || 0) - (b.set || 0); });
+
+        let draft;
+        if (ex.mode === 'cardio') {
+          const existing = todayEntries[0];
+          const prev = hist && hist.sets && hist.sets[0];
+          const cfg = getConfig();
+          let modality = cfg.cardioModalities[0] || 'Run';
+          let avgHr = '';
+          let cleanNote = '';
+          if (existing && existing.notes) {
+            const parsed = parseCardioNote(existing.notes);
+            modality = parsed.modality;
+            avgHr = parsed.avgHr;
+            cleanNote = parsed.note;
+          } else if (prev && prev.notes) {
+            modality = parseCardioNote(prev.notes).modality;
+          }
+          const defaultMin = ex.estMinutes || 45;
+          draft = {
+            mode: 'cardio',
+            entryId: existing ? existing.entryId : makeId('log'),
+            logged: Boolean(existing),
+            modality: modality,
+            durationMin: existing && existing.duration ? Math.round(Number(existing.duration) / 60) : defaultMin,
+            avgHr: avgHr,
+            note: cleanNote,
+          };
+        } else if (ex.mode === 'weighted') {
+          const numSets = Math.max(
+            ex.defaultSets || 2,
+            todayEntries.length,
+            hist && hist.sets ? Math.min(hist.sets.length, 5) : 0
+          );
+          const sets = [];
+          for (let i = 0; i < numSets; i++) {
+            const existing = todayEntries[i];
+            const prevSet = hist && hist.sets && (hist.sets[i] || hist.sets[hist.sets.length - 1]);
+            sets.push({
+              entryId: existing ? existing.entryId : makeId('log'),
+              set: i + 1,
+              weight: existing ? existing.weight : (prevSet && prevSet.weight !== '' ? prevSet.weight : ''),
+              reps: existing ? existing.reps : (prevSet && prevSet.reps !== '' ? prevSet.reps : ''),
+              logged: Boolean(existing),
+            });
+          }
+          draft = {
+            mode: 'weighted',
+            sets: sets,
+            note: (todayEntries[0] && todayEntries[0].notes) || '',
+          };
+        } else {
+          const existing = todayEntries[0];
+          draft = {
+            mode: 'check',
+            entryId: existing ? existing.entryId : makeId('log'),
+            logged: Boolean(existing),
+            reps: existing ? existing.reps : '',
+            duration: existing ? existing.duration : '',
+            note: existing ? existing.notes : '',
+            expanded: false,
+          };
+        }
+
+        state.workoutDrafts[key] = draft;
+        return draft;
+      }
+
+      function queueMutation(mut) {
+        const id = mut.entryId || (mut.entry && mut.entry.entryId) || (mut.checkin && mut.checkin.entryId);
+        if (id) {
+          state.queue = state.queue.filter(function (existing) {
+            const exId =
+              existing.entryId ||
+              (existing.entry && existing.entry.entryId) ||
+              (existing.checkin && existing.checkin.entryId);
+            return exId !== id;
+          });
+        }
+        state.queue.push(mut);
+        saveJson(QUEUE_KEY, state.queue);
+        updateSyncPill();
+        flushQueue(false);
+      }
+
+      async function flushQueue(manual) {
+        if (!hasCreds()) {
+          openSettings();
+          return;
+        }
+        if (state.syncing || state.queue.length === 0) {
+          updateSyncPill();
+          return;
+        }
+        state.syncing = true;
+        state.syncError = null;
+        updateSyncPill();
+        const batch = state.queue.slice();
+        try {
+          await callApi('syncMutations', { mutations: batch });
+          state.queue = state.queue.slice(batch.length);
+          saveJson(QUEUE_KEY, state.queue);
+          state.syncing = false;
+          updateSyncPill();
+          if (state.queue.length > 0) flushQueue(false);
+        } catch (err) {
+          state.syncing = false;
+          state.syncError = err && err.message ? err.message : 'Offline';
+          updateSyncPill();
+          if (manual) {
+            alert('Sync failed (saved offline): ' + state.syncError);
+          }
+        }
+      }
+
+      function updateSyncPill() {
+        const pill = document.getElementById('syncPill');
+        const txt = document.getElementById('syncText');
+        if (!pill || !txt) return;
+        pill.className = 'sync-pill';
+        if (!hasCreds()) {
+          pill.classList.add('pending');
+          txt.textContent = 'Connect';
+        } else if (state.syncing) {
+          pill.classList.add('syncing');
+          txt.textContent = 'Syncing…';
+        } else if (state.queue.length > 0) {
+          pill.classList.add('pending');
+          txt.textContent = state.queue.length + ' pending ↻';
+        } else if (state.syncError) {
+          pill.classList.add('error');
+          txt.textContent = 'Offline ↻';
+        } else {
+          pill.classList.add('synced');
+          txt.textContent = 'Synced ✓';
+        }
+      }
+
+      function hydrateFromServer(payload) {
+        state.server = payload;
+        state.todayIso = payload.todayIso || localDateIso();
+        state.todayDay = payload.todayDay || DAYS[new Date().getDay()];
+        if (!state.selectedDay) state.selectedDay = state.todayDay;
+
+        if (payload.todayCheckIn) {
+          state.checkin = {
+            entryId: payload.todayCheckIn.entryId,
+            pfPain: payload.todayCheckIn.pfPain,
+            bodyweight: payload.todayCheckIn.bodyweight,
+            snacks: payload.todayCheckIn.snacks,
+            notes: payload.todayCheckIn.notes,
+            saved: true,
+          };
+        } else if (!state.checkin.saved) {
+          state.checkin = {
+            entryId: 'checkin_' + state.todayIso,
+            pfPain: '',
+            bodyweight: payload.lastCheckIn && payload.lastCheckIn.bodyweight !== '' ? payload.lastCheckIn.bodyweight : '',
+            snacks: '',
+            notes: '',
+            saved: false,
+          };
+        }
+
+        const schedToday = (payload.scheduleByDay[state.todayDay] || []).map(function (e) { return e.name; });
+        const adHocKey = state.todayIso + '::' + state.todayDay;
+        if (!state.adHocExercises[adHocKey]) state.adHocExercises[adHocKey] = [];
+        (payload.todayLogs || []).forEach(function (log) {
+          const inSched = schedToday.indexOf(log.exercise) !== -1;
+          const inAdHoc = state.adHocExercises[adHocKey].some(function (a) { return a.name === log.exercise; });
+          if (!inSched && !inAdHoc) {
+            state.adHocExercises[adHocKey].push({
+              category: log.category || 'Ad-Hoc',
+              name: log.exercise,
+              estMinutes: 3,
+              mode: log.weight !== '' ? 'weighted' : 'check',
+              defaultSets: 1,
+              cue: '',
+            });
+          }
+        });
+
+        saveJson(CACHE_KEY, payload);
+        renderAll();
+      }
+
+      async function loadFromServer(forceResetDrafts) {
+        if (!hasCreds()) {
+          renderSetupView();
+          return;
+        }
+        if (forceResetDrafts) {
+          state.workoutDrafts = {};
+        }
+        state.syncing = true;
+        state.syncError = null;
+        updateSyncPill();
+        try {
+          const res = await callApi('getAppState', { date: localDateIso() });
+          state.syncing = false;
+          hydrateFromServer(res.data);
+          updateSyncPill();
+          if (state.queue.length > 0) flushQueue(false);
+        } catch (err) {
+          state.syncing = false;
+          state.syncError = err && err.message ? err.message : 'Network error';
+          updateSyncPill();
+          if (!state.server) {
+            state.connectError = state.syncError;
+            renderSetupView();
+          }
+        }
+      }
+
+      function renderSetupView() {
+        document.getElementById('dayStrip').classList.add('hidden');
+        document.getElementById('progressWrap').classList.add('hidden');
+        document.getElementById('timerDockWrap').classList.add('hidden');
+        document.getElementById('dateLabel').textContent = '';
+        document.getElementById('scheduleSub').textContent = 'Connect private Google Apps Script API';
+        updateSyncPill();
+
+        document.getElementById('feed').innerHTML =
+          '<section class="setup-card">' +
+            '<h2>Connect Your Google Sheet</h2>' +
+            '<p>Paste your private Google Apps Script Web App URL and API Token once. Both stay strictly in this device\'s local storage.</p>' +
+            (state.connectError ? '<div class="err-banner">' + escapeHtml(state.connectError) + '</div>' : '') +
+            '<div>' +
+              '<label class="field-label">Apps Script Web App URL</label>' +
+              '<input id="setupUrl" class="text-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" value="' + escapeHtml(state.creds.apiUrl || '') + '" />' +
+            '</div>' +
+            '<div>' +
+              '<label class="field-label">API Token</label>' +
+              '<input id="setupToken" class="text-input" type="password" placeholder="Paste API_TOKEN from Apps Script" value="' + escapeHtml(state.creds.apiToken || '') + '" />' +
+            '</div>' +
+            '<button class="primary-btn" onclick="submitSetup()">' +
+              (state.connecting ? 'Testing connection…' : 'Test & Connect Sheet') +
+            '</button>' +
+          '</section>';
+      }
+
+      function getExercisesForDay(day) {
+        const base = ((state.server && state.server.scheduleByDay && state.server.scheduleByDay[day]) || []).slice();
+        const adHocKey = state.todayIso + '::' + day;
+        return base.concat(state.adHocExercises[adHocKey] || []);
+      }
+
+      function isExerciseComplete(ex, draft) {
+        return ex.mode === 'weighted'
+          ? draft.sets.some(function (s) { return s.logged; })
+          : Boolean(draft.logged);
+      }
+
+      function renderAll() {
+        if (!state.server) {
+          renderSetupView();
+          return;
+        }
+        const cfg = getConfig();
+        document.getElementById('dayStrip').classList.remove('hidden');
+        document.getElementById('progressWrap').classList.remove('hidden');
+        document.getElementById('timerDockWrap').classList.remove('hidden');
+
+        document.getElementById('appTitle').textContent = cfg.appTitle;
+        const dParts = state.todayIso.split('-').map(Number);
+        const dt = new Date(dParts[0], dParts[1] - 1, dParts[2], 12, 0, 0);
+        document.getElementById('dateLabel').textContent = dt.toLocaleDateString('en-US', {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+        });
+        document.getElementById('scheduleSub').textContent =
+          (state.server.sheetName || 'Google Sheet') + ' • ' + (state.server.scheduleColumnName || 'Schedule');
+
+        renderDayStrip();
+        renderFeed();
+        renderTimer();
+        updateSyncPill();
+      }
+
+      function renderDayStrip() {
+        const strip = document.getElementById('dayStrip');
+        strip.innerHTML = DAYS.map(function (day, idx) {
+          const list = (state.server.scheduleByDay && state.server.scheduleByDay[day]) || [];
+          const mins = list.reduce(function (acc, e) { return acc + (Number(e.estMinutes) || 0); }, 0);
+          const classes = ['day-pill'];
+          if (day === state.todayDay) classes.push('is-today');
+          if (day === state.selectedDay) classes.push('active');
+          return (
+            '<button class="' + classes.join(' ') + '" onclick="selectDay(\'' + day + '\')">' +
+              '<span class="d-name">' + SHORT_DAYS[idx] + '</span>' +
+              '<span class="d-min">' + mins + 'm</span>' +
+            '</button>'
+          );
+        }).join('');
+      }
+
+      function renderProgress(exercises) {
+        let doneCount = 0;
+        let totalMin = 0;
+        let remMin = 0;
+        exercises.forEach(function (ex) {
+          const d = getOrInitDraft(ex);
+          const est = Number(ex.estMinutes) || 0;
+          totalMin += est;
+          if (isExerciseComplete(ex, d)) doneCount++;
+          else remMin += est;
+        });
+        const pct = exercises.length ? Math.round((doneCount / exercises.length) * 100) : 0;
+        document.getElementById('progressCount').innerHTML =
+          '<strong>' + doneCount + ' / ' + exercises.length + '</strong> completed';
+        document.getElementById('progressTime').textContent =
+          doneCount === exercises.length && exercises.length > 0
+            ? 'All done ✓'
+            : '~' + remMin + 'm left of ' + totalMin + 'm';
+        document.getElementById('progressFill').style.width = pct + '%';
+      }
+
+      function renderCheckInCard() {
+        const c = state.checkin;
+        const lbl = getConfig().checkinLabels;
+        const summaryParts = [];
+        if (c.pfPain !== '') summaryParts.push(lbl.painShort + ' ' + c.pfPain + '/10');
+        if (c.bodyweight !== '') summaryParts.push(c.bodyweight + ' lb');
+        if (c.snacks) summaryParts.push(lbl.bonusShort + ': ' + c.snacks);
+        const summaryText = summaryParts.length ? summaryParts.join(' • ') : (lbl.painShort + ', Bodyweight, ' + lbl.bonusShort);
+
+        const painButtons = [0, 1, 2, 3, 4, 5, 6].map(function (v) {
+          let cls = 'pain-btn';
+          if (String(c.pfPain) === String(v)) {
+            cls += v <= 1 ? ' sel-low' : v <= 3 ? ' sel-med' : ' sel-high';
+          }
+          return '<button class="' + cls + '" onclick="setCheckInField(\'pfPain\',' + v + ')">' + (v === 6 ? '6+' : v) + '</button>';
+        }).join('');
+
+        const bonusChoices = (lbl.bonusOptions || ['Done', 'Partial', 'N/A']).map(function (opt) {
+          const cls = 'choice-pill' + (c.snacks === opt ? ' active' : '');
+          return '<button class="' + cls + '" onclick="setCheckInField(\'snacks\',\'' + escapeHtml(opt) + '\')">' + escapeHtml(opt) + '</button>';
+        }).join('');
+
+        return (
+          '<section class="checkin-card">' +
+            '<button class="checkin-header" onclick="toggleCheckIn()">' +
+              '<span>Daily Check-In ' + (c.saved ? '✓' : '') + '</span>' +
+              '<span class="checkin-summary">' + escapeHtml(summaryText) + ' ' + (state.checkinOpen ? '▴' : '▾') + '</span>' +
+            '</button>' +
+            (state.checkinOpen
+              ? '<div class="checkin-body">' +
+                  '<div>' +
+                    '<label class="field-label">' + escapeHtml(lbl.painLabel) + '</label>' +
+                    '<div class="pain-scale">' + painButtons + '</div>' +
+                  '</div>' +
+                  '<div class="checkin-grid">' +
+                    '<div>' +
+                      '<label class="field-label">Bodyweight (lb)</label>' +
+                      '<input class="num-input" style="min-height:38px;padding:7px;" type="number" step="0.1" placeholder="lb" value="' + escapeHtml(c.bodyweight) + '" oninput="setCheckInField(\'bodyweight\', this.value, true)" />' +
+                    '</div>' +
+                    '<div>' +
+                      '<label class="field-label">' + escapeHtml(lbl.bonusLabel) + '</label>' +
+                      '<div class="pill-group">' + bonusChoices + '</div>' +
+                    '</div>' +
+                  '</div>' +
+                  '<div>' +
+                    '<label class="field-label">Quick Note</label>' +
+                    '<input class="text-input" style="padding:8px 10px;font-size:13px;" type="text" placeholder="' + escapeHtml(lbl.notePlaceholder) + '" value="' + escapeHtml(c.notes) + '" oninput="setCheckInField(\'notes\', this.value, true)" />' +
+                  '</div>' +
+                  '<button class="primary-btn ' + (c.saved ? 'done' : '') + '" onclick="saveCheckIn()">' +
+                    (c.saved ? 'Update Check-In ✓' : 'Save Daily Check-In') +
+                  '</button>' +
+                '</div>'
+              : '') +
+          '</section>'
+        );
+      }
+
+      function renderExerciseCard(ex) {
+        const draft = getOrInitDraft(ex);
+        const hist = getHistory(ex.name);
+        const lastHtml = formatLastSummary(hist);
+        const done = isExerciseComplete(ex, draft);
+        const safeName = escapeHtml(ex.name);
+        const encodedName = encodeURIComponent(ex.name);
+        const cfg = getConfig();
+
+        if (ex.mode === 'cardio') {
+          const mods = cfg.cardioModalities.map(function (m) {
+            return (
+              '<button class="choice-pill' + (draft.modality === m ? ' active' : '') + '" onclick="setCardioField(\'' + encodedName + '\',\'modality\',\'' + escapeHtml(m) + '\')">' + escapeHtml(m) + '</button>'
+            );
+          }).join('');
+          return (
+            '<article class="ex-card' + (done ? ' is-done' : '') + '">' +
+              '<div class="weighted-head">' +
+                '<div class="ex-info">' +
+                  '<div class="ex-name-row"><span class="ex-name">' + safeName + '</span><span class="ex-time">' + (ex.estMinutes || 0) + 'm</span></div>' +
+                  (lastHtml ? '<div class="ex-last">' + lastHtml + '</div>' : '') +
+                '</div>' +
+                '<span class="status-badge">' + (done ? 'Logged ✓' : 'Cardio') + '</span>' +
+              '</div>' +
+              '<div class="cardio-body">' +
+                '<div class="pill-group">' + mods + '</div>' +
+                '<div class="cardio-inputs">' +
+                  '<div><label class="field-label">Duration (min)</label><input class="num-input" type="number" inputmode="numeric" value="' + escapeHtml(draft.durationMin) + '" oninput="setCardioField(\'' + encodedName + '\',\'durationMin\',this.value,true)" /></div>' +
+                  '<div><label class="field-label">Avg HR (bpm)</label><input class="num-input" type="number" inputmode="numeric" placeholder="e.g. 138" value="' + escapeHtml(draft.avgHr) + '" oninput="setCardioField(\'' + encodedName + '\',\'avgHr\',this.value,true)" /></div>' +
+                '</div>' +
+                '<input class="text-input note-inline" type="text" placeholder="Resistance, pace, notes…" value="' + escapeHtml(draft.note) + '" oninput="setCardioField(\'' + encodedName + '\',\'note\',this.value,true)" />' +
+                '<button class="primary-btn' + (done ? ' done' : '') + '" onclick="toggleCardioDone(\'' + encodedName + '\')">' +
+                  (done ? 'Completed ✓ (Tap to Undo)' : 'Log ' + safeName + ' ✓') +
+                '</button>' +
+              '</div>' +
+            '</article>'
+          );
+        }
+
+        if (ex.mode === 'weighted') {
+          const doneSets = draft.sets.filter(function (s) { return s.logged; }).length;
+          const setRows = draft.sets.map(function (s, idx) {
+            const hasRemove = draft.sets.length > 1;
+            return (
+              '<div class="set-row' + (s.logged ? ' logged' : '') + (hasRemove ? ' has-remove' : '') + '">' +
+                '<span class="set-num">' + (idx + 1) + '</span>' +
+                '<input class="num-input" type="number" step="0.5" placeholder="lb" value="' + escapeHtml(s.weight) + '" oninput="updateSetField(\'' + encodedName + '\',' + idx + ',\'weight\',this.value)" />' +
+                '<span class="x-sep">×</span>' +
+                '<input class="num-input" type="number" inputmode="numeric" placeholder="reps" value="' + escapeHtml(s.reps) + '" oninput="updateSetField(\'' + encodedName + '\',' + idx + ',\'reps\',this.value)" />' +
+                '<button class="set-check-btn" onclick="toggleSetDone(\'' + encodedName + '\',' + idx + ')" aria-label="Complete set">✓</button>' +
+                (hasRemove ? '<button class="set-del-btn" onclick="removeSet(\'' + encodedName + '\',' + idx + ')" title="Remove set">×</button>' : '') +
+              '</div>'
+            );
+          }).join('');
+
+          return (
+            '<article class="ex-card' + (done ? ' is-done' : '') + '">' +
+              '<div class="weighted-head">' +
+                '<div class="ex-info">' +
+                  '<div class="ex-name-row"><span class="ex-name">' + safeName + '</span><span class="ex-time">' + (ex.estMinutes ? ex.estMinutes + 'm' : '') + '</span></div>' +
+                  (ex.cue ? '<div class="ex-cue">' + escapeHtml(ex.cue) + '</div>' : '') +
+                  (lastHtml ? '<div class="ex-last">' + lastHtml + '</div>' : '<div class="ex-last">No prior weight logged yet</div>') +
+                '</div>' +
+                '<span class="status-badge">' + doneSets + '/' + draft.sets.length + '</span>' +
+              '</div>' +
+              '<div class="sets-list">' + setRows + '</div>' +
+              '<div class="card-footer">' +
+                '<button class="mini-btn" onclick="addSet(\'' + encodedName + '\')">+ Set</button>' +
+                '<input class="text-input note-inline" type="text" placeholder="Note (e.g. RPE, form)…" value="' + escapeHtml(draft.note) + '" oninput="setExerciseNoteLocal(\'' + encodedName + '\', this.value)" onchange="updateExerciseNote(\'' + encodedName + '\', this.value)" />' +
+              '</div>' +
+            '</article>'
+          );
+        }
+
+        return (
+          '<article class="ex-card' + (done ? ' is-done' : '') + '">' +
+            '<div class="check-row">' +
+              '<div class="check-tap-area" onclick="toggleCheckDone(\'' + encodedName + '\')">' +
+                '<div class="check-circle">✓</div>' +
+                '<div class="ex-info">' +
+                  '<div class="ex-name-row"><span class="ex-name">' + safeName + '</span><span class="ex-time">' + (ex.estMinutes ? ex.estMinutes + 'm' : '') + '</span></div>' +
+                  (ex.cue ? '<div class="ex-cue">' + escapeHtml(ex.cue) + '</div>' : '') +
+                  (lastHtml ? '<div class="ex-last">' + lastHtml + '</div>' : '') +
+                '</div>' +
+              '</div>' +
+              '<button class="more-btn" onclick="toggleCheckExpand(\'' + encodedName + '\')" title="Log reps/seconds/note">⋯</button>' +
+            '</div>' +
+            (draft.expanded
+              ? '<div class="check-extra">' +
+                  '<div class="cardio-inputs">' +
+                    '<input class="num-input" style="min-height:36px;padding:6px;font-size:13px;" type="number" inputmode="numeric" placeholder="Reps (opt)" value="' + escapeHtml(draft.reps) + '" oninput="setCheckDetailLocal(\'' + encodedName + '\',\'reps\',this.value)" onchange="updateCheckDetail(\'' + encodedName + '\',\'reps\',this.value)" />' +
+                    '<input class="num-input" style="min-height:36px;padding:6px;font-size:13px;" type="number" inputmode="numeric" placeholder="Hold sec (opt)" value="' + escapeHtml(draft.duration) + '" oninput="setCheckDetailLocal(\'' + encodedName + '\',\'duration\',this.value)" onchange="updateCheckDetail(\'' + encodedName + '\',\'duration\',this.value)" />' +
+                  '</div>' +
+                  '<div style="display:flex;gap:6px;">' +
+                    '<input class="text-input note-inline" type="text" placeholder="Optional note…" value="' + escapeHtml(draft.note) + '" oninput="setCheckDetailLocal(\'' + encodedName + '\',\'note\',this.value)" onchange="updateCheckDetail(\'' + encodedName + '\',\'note\',this.value)" />' +
+                    '<button class="mini-btn" onclick="convertToWeighted(\'' + encodedName + '\')">+ Weight</button>' +
+                  '</div>' +
+                '</div>'
+              : '') +
+          '</article>'
+        );
+      }
+
+      function renderAdHocCard() {
+        const quickList = getConfig().quickAdHoc;
+        const chips = quickList.map(function (q, idx) {
+          return '<button class="quick-chip" onclick="addQuickAdHoc(' + idx + ')">+ ' + escapeHtml(q.name) + '</button>';
+        }).join('');
+
+        const catalogOptions = ((state.server && state.server.allExercises) || [])
+          .map(function (e) {
+            return '<option value="' + escapeHtml(e.name) + '">' + escapeHtml(e.name) + ' (' + escapeHtml(e.category) + ')</option>';
+          })
+          .join('');
+
+        return (
+          '<section class="adhoc-card">' +
+            '<div class="adhoc-title">Add Ad-Hoc Exercise (Today Only)</div>' +
+            '<div class="quick-chips">' + chips + '</div>' +
+            '<div class="adhoc-custom-row">' +
+              '<select id="adhocSelect" class="select-input" style="padding:9px 10px;font-size:13px;">' +
+                '<option value="">Pick any exercise from Sheet…</option>' +
+                catalogOptions +
+              '</select>' +
+              '<button class="mini-btn" style="padding:0 14px;color:var(--text);" onclick="addSelectedAdHoc()">Add</button>' +
+            '</div>' +
+          '</section>'
+        );
+      }
+
+      function renderFeed() {
+        const exercises = getExercisesForDay(state.selectedDay);
+        renderProgress(exercises);
+
+        const grouped = {};
+        exercises.forEach(function (ex) {
+          const cat = ex.category || 'Other';
+          if (!grouped[cat]) grouped[cat] = [];
+          grouped[cat].push(ex);
+        });
+
+        const orderedCats = Object.keys(grouped).sort(function (a, b) {
+          const ia = CAT_ORDER.indexOf(a);
+          const ib = CAT_ORDER.indexOf(b);
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        });
+
+        const sectionsHtml = orderedCats.map(function (cat) {
+          const items = grouped[cat];
+          const done = items.filter(function (ex) { return isExerciseComplete(ex, getOrInitDraft(ex)); }).length;
+          return (
+            '<section class="cat-section">' +
+              '<div class="cat-header">' +
+                '<span class="cat-title">' + escapeHtml(cat) + '</span>' +
+                '<span class="cat-count">' + done + '/' + items.length + '</span>' +
+              '</div>' +
+              items.map(renderExerciseCard).join('') +
+            '</section>'
+          );
+        }).join('');
+
+        document.getElementById('feed').innerHTML =
+          '<div class="feed">' +
+            renderCheckInCard() +
+            (sectionsHtml || '<div class="empty-state">No scheduled exercises on ' + escapeHtml(state.selectedDay) + '.</div>') +
+            renderAdHocCard() +
+          '</div>';
+      }
+
+      /* Rest Timer */
+      function playChime() {
+        try {
+          const ctx = new (window.AudioContext || window.webkitAudioContext)();
+          [660, 880].forEach(function (freq, idx) {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = freq;
+            gain.gain.value = 0.12;
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            const t = ctx.currentTime + idx * 0.16;
+            osc.start(t);
+            osc.stop(t + 0.14);
+          });
+        } catch (e) {}
+      }
+
+      function formatClock(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+      }
+
+      function renderTimer() {
+        const dock = document.getElementById('timerDock');
+        const t = state.timer;
+        if (t.running || t.totalSec > 0) {
+          const finished = t.remainingSec === 0 && t.totalSec > 0;
+          dock.innerHTML =
+            '<div class="timer-running">' +
+              '<div style="display:flex;align-items:center;gap:10px;">' +
+                '<span class="timer-label">Rest</span>' +
+                '<span class="timer-display' + (finished ? ' done' : '') + '">' + (finished ? 'GO!' : formatClock(t.remainingSec)) + '</span>' +
+              '</div>' +
+              '<div class="timer-controls">' +
+                '<button class="timer-chip" onclick="adjustTimer(15)">+15s</button>' +
+                '<button class="timer-chip" onclick="stopTimer()">Done</button>' +
+              '</div>' +
+            '</div>';
+        } else {
+          const presets = [
+            { sec: 60, lbl: '60s' },
+            { sec: 90, lbl: '90s' },
+            { sec: 120, lbl: '2m' },
+            { sec: 180, lbl: '3m' },
+          ];
+          dock.innerHTML =
+            '<div class="timer-presets">' +
+              '<span class="timer-label">Rest</span>' +
+              presets.map(function (p) {
+                const cls = 'timer-chip' + (t.suggestedSec === p.sec ? ' suggested' : '');
+                return '<button class="' + cls + '" onclick="startTimer(' + p.sec + ')">' + p.lbl + '</button>';
+              }).join('') +
+            '</div>' +
+            '<span style="font-size:11px;color:var(--text-dim);">Tap to start</span>';
+        }
+      }
+
+      function findExerciseObj(encodedName) {
+        const name = decodeURIComponent(encodedName);
+        return getExercisesForDay(state.selectedDay).find(function (e) { return e.name === name; });
+      }
+
+      /* Window Handlers */
+      window.submitSetup = async function () {
+        const urlEl = document.getElementById('setupUrl') || document.getElementById('settingsUrl');
+        const tokEl = document.getElementById('setupToken') || document.getElementById('settingsToken');
+        const apiUrl = (urlEl ? urlEl.value : '').trim();
+        const apiToken = (tokEl ? tokEl.value : '').trim();
+        if (!apiUrl || !apiToken) {
+          state.connectError = 'Both Web App URL and API Token are required.';
+          renderSetupView();
+          return;
+        }
+        state.connecting = true;
+        state.connectError = '';
+        if (!state.server) renderSetupView();
+        try {
+          const testCreds = { apiUrl: apiUrl, apiToken: apiToken };
+          const res = await callApi('getAppState', { date: localDateIso() }, testCreds);
+          state.creds = testCreds;
+          saveJson(CREDS_KEY, testCreds);
+          state.connecting = false;
+          state.workoutDrafts = {};
+          closeSettings();
+          hydrateFromServer(res.data);
+        } catch (err) {
+          state.connecting = false;
+          state.connectError = err && err.message ? err.message : 'Connection failed';
+          if (!state.server) renderSetupView();
+          else openSettings();
+        }
+      };
+
+      window.openSettings = function () {
+        const modal = document.getElementById('settingsModal');
+        const body = document.getElementById('settingsBody');
+        body.innerHTML =
+          (state.connectError ? '<div class="err-banner">' + escapeHtml(state.connectError) + '</div>' : '') +
+          '<div>' +
+            '<label class="field-label">Apps Script Web App URL</label>' +
+            '<input id="settingsUrl" class="text-input" style="font-size:13px;" type="url" value="' + escapeHtml(state.creds.apiUrl || '') + '" placeholder="https://script.google.com/macros/s/.../exec" />' +
+          '</div>' +
+          '<div>' +
+            '<label class="field-label">API Token</label>' +
+            '<input id="settingsToken" class="text-input" style="font-size:13px;" type="password" value="' + escapeHtml(state.creds.apiToken || '') + '" placeholder="API_TOKEN" />' +
+          '</div>' +
+          '<button class="primary-btn" onclick="submitSetup()">Save &amp; Test Connection</button>' +
+          (hasCreds()
+            ? '<button class="mini-btn" style="padding:10px;text-align:center;" onclick="copyMagicLink()">Copy 1-Tap Setup Link (for another device)</button>' +
+              '<button class="danger-btn" onclick="disconnectSheet()">Disconnect &amp; Clear Local Cache</button>'
+            : '');
+        modal.classList.remove('hidden');
+      };
+
+      window.closeSettings = function () {
+        state.connectError = '';
+        document.getElementById('settingsModal').classList.add('hidden');
+      };
+
+      window.copyMagicLink = function () {
+        if (!hasCreds()) return;
+        const base = window.location.origin + window.location.pathname;
+        const link = base + '#url=' + encodeURIComponent(state.creds.apiUrl) + '&token=' + encodeURIComponent(state.creds.apiToken);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(link).then(function () {
+            alert('Copied setup link (contains your private token — do not share publicly).');
+          });
+        } else {
+          prompt('Copy your private setup link:', link);
+        }
+      };
+
+      window.disconnectSheet = function () {
+        if (!confirm('Disconnect this device from your Google Sheet?')) return;
+        localStorage.removeItem(CREDS_KEY);
+        localStorage.removeItem(CACHE_KEY);
+        localStorage.removeItem(QUEUE_KEY);
+        state.creds = { apiUrl: '', apiToken: '' };
+        state.server = null;
+        state.queue = [];
+        state.workoutDrafts = {};
+        closeSettings();
+        renderSetupView();
+      };
+
+      window.selectDay = function (day) { state.selectedDay = day; renderAll(); };
+      window.toggleCheckIn = function () { state.checkinOpen = !state.checkinOpen; renderFeed(); };
+      window.setCheckInField = function (field, value, silent) { state.checkin[field] = value; state.checkin.saved = false; if (!silent) renderFeed(); };
+
+      window.saveCheckIn = function () {
+        const c = state.checkin;
+        const entryId = c.entryId || ('checkin_' + state.todayIso);
+        c.entryId = entryId;
+        c.saved = true;
+        state.checkinOpen = false;
+        queueMutation({
+          type: 'upsert_checkin',
+          checkin: {
+            entryId: entryId,
+            timestamp: new Date().toISOString(),
+            date: state.todayIso,
+            day: state.selectedDay,
+            pfPain: c.pfPain,
+            bodyweight: c.bodyweight,
+            snacks: c.snacks,
+            notes: c.notes,
+          },
+        });
+        renderFeed();
+      };
+
+      window.toggleCheckDone = function (encodedName) {
+        const ex = findExerciseObj(encodedName);
+        if (!ex) return;
+        const draft = getOrInitDraft(ex);
+        draft.logged = !draft.logged;
+        if (draft.logged) {
+          queueMutation({
+            type: 'upsert_log',
+            entry: {
+              entryId: draft.entryId,
+              timestamp: new Date().toISOString(),
+              date: state.todayIso,
+              day: state.selectedDay,
+              category: ex.category,
+              exercise: ex.name,
+              set: 1,
+              weight: '',
+              reps: draft.reps,
+              duration: draft.duration,
+              notes: draft.note,
+            },
+          });
+        } else {
+          queueMutation({ type: 'delete_log', entryId: draft.entryId });
+        }
+        renderFeed();
+      };
+
+      window.toggleCheckExpand = function (encodedName) {
+        const ex = findExerciseObj(encodedName);
+        if (!ex) return;
+        const draft = getOrInitDraft(ex);
+        draft.expanded = !draft.expanded;
+        renderFeed();
+      };
+
+      window.setCheckDetailLocal = function (encodedName, field, value) {
+        const ex = findExerciseObj(encodedName);
+        if (!ex) return;
+        getOrInitDraft(ex)[field] = value;
+      };
+
+      window.updateCheckDetail = function (encodedName, field, value) {
+        const ex = findExerciseObj(encodedName);
+        if (!ex) return;
+        const draft = getOrInitDraft(ex);
+        draft[field] = value;
+        if (draft.logged) {
+          queueMutation({
+            type: 'upsert_log',
+            entry: {
+              entryId: draft.entryId,
+              timestamp: new Date().toISOString(),
+              date: state.todayIso,
+              day: state.selectedDay,
+              category: ex.category,
+              exercise: ex.name,
+              set: 1,
+              weight: '',
+              reps: draft.reps,
+              duration: draft.duration,
+              notes: draft.note,
+            },
+          });
+        }
+      };
+
+      window.convertToWeighted = function (encodedName) {
+        const ex = findExerciseObj(encodedName);
+        if (!ex) return;
+        ex.mode = 'weighted';
+        ex.defaultSets = 2;
+        delete state.workoutDrafts[draftKey(ex.name)];
+        renderFeed();
+      };
+
+      window.updateSetField = function (encodedName, idx, field, value) {
+        const ex = findExerciseObj(encodedName);
+        if (!ex) return;
+        const draft = getOrInitDraft(ex);
+        const s = draft.sets[idx];
+        if (!s) return;
+        s[field] = value;
+        if (s.logged) {
+          queueMutation({
+            type: 'upsert_log',
+            entry: {
+              entryId: s.entryId,
+              timestamp: new Date().toISOString(),
+              date: state.todayIso,
+              day: state.selectedDay,
+              category: ex.category,
+              exercise: ex.name,
+              set: idx + 1,
+              weight: s.weight,
+              reps: s.reps,
+              duration: '',
+              notes: draft.note,
+            },
+          });
+        }
+      };
+
+      window.toggleSetDone = function (encodedName, idx) {
+        const ex = findExerciseObj(encodedName);
+        if (!ex) return;
+        const draft = getOrInitDraft(ex);
+        const s = draft.sets[idx];
+        if (!s) return;
+        s.logged = !s.logged;
+        if (s.logged) {
+          queueMutation({
+            type: 'upsert_log',
+            entry: {
+              entryId: s.entryId,
+              timestamp: new Date().toISOString(),
+              date: state.todayIso,
+              day: state.selectedDay,
+              category: ex.category,
+              exercise: ex.name,
+              set: idx + 1,
+              weight: s.weight,
+              reps: s.reps,
+              duration: '',
+              notes: draft.note,
+            },
+          });
+          state.timer.suggestedSec = ex.category === 'Heavy' ? 180 : 90;
+          renderTimer();
+        } else {
+          queueMutation({ type: 'delete_log', entryId: s.entryId });
+        }
+        renderFeed();
+      };
+
+      window.addSet = function (encodedName) {
+        const ex = findExerciseObj(encodedName);
+        if (!ex) return;
+        const draft = getOrInitDraft(ex);
+        const prev = draft.sets[draft.sets.length - 1] || { weight: '', reps: '' };
+        draft.sets.push({ entryId: makeId('log'), set: draft.sets.length + 1, weight: prev.weight, reps: prev.reps, logged: false });
+        renderFeed();
+      };
+
+      window.removeSet = function (encodedName, idx) {
+        const ex = findExerciseObj(encodedName);
+        if (!ex) return;
+        const draft = getOrInitDraft(ex);
+        const removed = draft.sets.splice(idx, 1)[0];
+        if (removed && removed.logged) queueMutation({ type: 'delete_log', entryId: removed.entryId });
+        draft.sets.forEach(function (s, i) { s.set = i + 1; });
+        renderFeed();
+      };
+
+      window.setExerciseNoteLocal = function (encodedName, note) {
+        const ex = findExerciseObj(encodedName);
+        if (!ex) return;
+        getOrInitDraft(ex).note = note;
+      };
+
+      window.updateExerciseNote = function (encodedName, note) {
+        const ex = findExerciseObj(encodedName);
+        if (!ex) return;
+        const draft = getOrInitDraft(ex);
+        draft.note = note;
+        draft.sets.forEach(function (s, idx) {
+          if (s.logged) {
+            queueMutation({
+              type: 'upsert_log',
+              entry: {
+                entryId: s.entryId,
+                timestamp: new Date().toISOString(),
+                date: state.todayIso,
+                day: state.selectedDay,
+                category: ex.category,
+                exercise: ex.name,
+                set: idx + 1,
+                weight: s.weight,
+                reps: s.reps,
+                duration: '',
+                notes: draft.note,
+              },
+            });
+          }
+        });
+      };
+
+      window.setCardioField = function (encodedName, field, value, silent) {
+        const ex = findExerciseObj(encodedName);
+        if (!ex) return;
+        const draft = getOrInitDraft(ex);
+        draft[field] = value;
+        if (draft.logged) {
+          queueMutation({
+            type: 'upsert_log',
+            entry: {
+              entryId: draft.entryId,
+              timestamp: new Date().toISOString(),
+              date: state.todayIso,
+              day: state.selectedDay,
+              category: ex.category,
+              exercise: ex.name,
+              set: 1,
+              weight: '',
+              reps: '',
+              duration: (Number(draft.durationMin) || 0) * 60,
+              notes: buildCardioNote(draft.modality, draft.avgHr, draft.note),
+            },
+          });
+        }
+        if (!silent) renderFeed();
+      };
+
+      window.toggleCardioDone = function (encodedName) {
+        const ex = findExerciseObj(encodedName);
+        if (!ex) return;
+        const draft = getOrInitDraft(ex);
+        draft.logged = !draft.logged;
+        if (draft.logged) {
+          queueMutation({
+            type: 'upsert_log',
+            entry: {
+              entryId: draft.entryId,
+              timestamp: new Date().toISOString(),
+              date: state.todayIso,
+              day: state.selectedDay,
+              category: ex.category,
+              exercise: ex.name,
+              set: 1,
+              weight: '',
+              reps: '',
+              duration: (Number(draft.durationMin) || 0) * 60,
+              notes: buildCardioNote(draft.modality, draft.avgHr, draft.note),
+            },
+          });
+        } else {
+          queueMutation({ type: 'delete_log', entryId: draft.entryId });
+        }
+        renderFeed();
+      };
+
+      window.addQuickAdHoc = function (idx) {
+        const tpl = getConfig().quickAdHoc[idx];
+        if (!tpl) return;
+        const key = state.todayIso + '::' + state.selectedDay;
+        if (!state.adHocExercises[key]) state.adHocExercises[key] = [];
+        if (!getExercisesForDay(state.selectedDay).some(function (e) { return e.name === tpl.name; })) {
+          state.adHocExercises[key].push(Object.assign({ estMinutes: 3 }, tpl));
+        }
+        renderFeed();
+      };
+
+      window.addSelectedAdHoc = function () {
+        const sel = document.getElementById('adhocSelect');
+        if (!sel || !sel.value) return;
+        const found = (state.server.allExercises || []).find(function (e) { return e.name === sel.value; });
+        if (!found) return;
+        const key = state.todayIso + '::' + state.selectedDay;
+        if (!state.adHocExercises[key]) state.adHocExercises[key] = [];
+        if (!getExercisesForDay(state.selectedDay).some(function (e) { return e.name === found.name; })) {
+          const mode = found.category === 'Runs' ? 'cardio' : (
+            ['Heavy', 'Upper Body', 'Lower Body', 'Calves'].indexOf(found.category) !== -1 ? 'weighted' : 'check'
+          );
+          state.adHocExercises[key].push({
+            category: found.category,
+            name: found.name,
+            estMinutes: found.estMinutes || 3,
+            mode: mode,
+            defaultSets: 2,
+            cue: found.cue || '',
+          });
+        }
+        renderFeed();
+      };
+
+      window.startTimer = function (sec) {
+        if (state.timer.intervalId) clearInterval(state.timer.intervalId);
+        state.timer = { running: true, remainingSec: sec, totalSec: sec, suggestedSec: 0, intervalId: null };
+        renderTimer();
+        state.timer.intervalId = setInterval(function () {
+          state.timer.remainingSec--;
+          if (state.timer.remainingSec <= 0) {
+            state.timer.remainingSec = 0;
+            clearInterval(state.timer.intervalId);
+            state.timer.intervalId = null;
+            state.timer.running = false;
+            playChime();
+          }
+          renderTimer();
+        }, 1000);
+      };
+
+      window.adjustTimer = function (delta) {
+        state.timer.remainingSec = Math.max(0, state.timer.remainingSec + delta);
+        state.timer.totalSec = Math.max(state.timer.totalSec, state.timer.remainingSec);
+        if (!state.timer.running && state.timer.remainingSec > 0) window.startTimer(state.timer.remainingSec);
+        else renderTimer();
+      };
+
+      window.stopTimer = function () {
+        if (state.timer.intervalId) clearInterval(state.timer.intervalId);
+        state.timer = { running: false, remainingSec: 0, totalSec: 0, suggestedSec: 0, intervalId: null };
+        renderTimer();
+      };
+
+      window.renderHistoryContent = function (query) {
+        const body = document.getElementById('historyBody');
+        const q = String(query || '').trim().toLowerCase();
+        const sessions = (state.server && state.server.recentSessions) || [];
+        const histMap = (state.server && state.server.historyByExercise) || {};
+
+        let lookupHtml = '';
+        if (q) {
+          const matches = Object.keys(histMap).filter(function (name) { return name.toLowerCase().indexOf(q) !== -1; }).sort();
+          lookupHtml = matches.length
+            ? '<div class="hist-day"><div class="hist-day-head"><span>Matching Last Logged Weights</span><span style="color:var(--text-muted);font-weight:500;">' + matches.length + ' found</span></div>' +
+              matches.map(function (name) {
+                return '<div class="hist-line"><strong>' + escapeHtml(name) + '</strong><span>' + formatLastSummary(histMap[name]) + '</span></div>';
+              }).join('') + '</div>'
+            : '<div class="empty-state" style="padding:14px;">No logged exercises matching "' + escapeHtml(query) + '".</div>';
+        }
+
+        const filteredSessions = q
+          ? sessions.map(function (sess) {
+              return Object.assign({}, sess, {
+                exercises: sess.exercises.filter(function (ex) { return ex.name.toLowerCase().indexOf(q) !== -1; }),
+              });
+            }).filter(function (sess) { return sess.exercises.length > 0; })
+          : sessions;
+
+        const sessionsHtml = !filteredSessions.length
+          ? (q ? '' : '<div class="empty-state">No workouts logged yet.</div>')
+          : filteredSessions.map(function (sess) {
+              const lines = sess.exercises.map(function (ex) {
+                const summary = ex.sets.map(function (s) {
+                  if (s.weight !== '' && s.reps !== '') return s.weight + '×' + s.reps;
+                  if (s.duration !== '' && Number(s.duration) > 0) {
+                    const d = Number(s.duration);
+                    return d >= 300 ? Math.round(d / 60) + 'm' : d + 's';
+                  }
+                  return '✓';
+                }).join(', ');
+                return '<div class="hist-line"><strong>' + escapeHtml(ex.name) + '</strong><span>' + escapeHtml(summary) + '</span></div>';
+              }).join('');
+              return (
+                '<div class="hist-day">' +
+                  '<div class="hist-day-head"><span>' + escapeHtml(formatShortDate(sess.date)) + ' (' + escapeHtml(sess.day) + ')</span><span style="color:var(--text-muted);font-weight:500;">' + sess.exercises.length + ' exercises</span></div>' +
+                  lines +
+                '</div>'
+              );
+            }).join('');
+
+        const resultsEl = document.getElementById('historyResults');
+        if (resultsEl) {
+          resultsEl.innerHTML = lookupHtml + sessionsHtml;
+        } else {
+          body.innerHTML =
+            '<input id="historySearch" class="text-input" style="padding:9px 12px;font-size:13px;" type="search" placeholder="Search exercise…" oninput="renderHistoryContent(this.value)" />' +
+            '<div id="historyResults" style="display:flex;flex-direction:column;gap:12px;">' + lookupHtml + sessionsHtml + '</div>';
+        }
+      };
+
+      window.openHistory = function () {
+        if (!state.server) return;
+        const modal = document.getElementById('historyModal');
+        document.getElementById('historyBody').innerHTML = '';
+        window.renderHistoryContent('');
+        modal.classList.remove('hidden');
+      };
+
+      window.closeHistory = function () { document.getElementById('historyModal').classList.add('hidden'); };
+      window.flushQueue = flushQueue;
+      window.loadFromServer = loadFromServer;
+
+      // Boot: instant cached UI if previously connected, then background refresh
+      if (hasCreds()) {
+        const cached = loadJson(CACHE_KEY, null);
+        if (cached) hydrateFromServer(cached);
+        loadFromServer(false);
+      } else {
+        renderSetupView();
+      }
+    })();
+  </script>
+</body>
+</html>
