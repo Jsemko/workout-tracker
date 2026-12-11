@@ -1084,7 +1084,7 @@
 
   <script>
     (function () {
-      const APP_VERSION = 'v2.2';
+      const APP_VERSION = 'v2.3';
       if (window.location.search && window.history && window.history.replaceState) {
         try {
           const params = new URLSearchParams(window.location.search);
@@ -1114,7 +1114,7 @@
 
       const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
       const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-      const CAT_ORDER = ['Heavy', 'Lower Body', 'Upper Body', 'Running Core', 'Core', 'Calves', 'Suggested', 'Runs', 'Ad-Hoc'];
+      const CAT_ORDER = ['Heavy', 'Lower Body', 'Upper Body', 'Running Core', 'Core', 'Mobility & Rotation', 'Shoulder & Posture', 'Foot & Ankle', 'Cardio', 'Calves', 'Suggested', 'Runs', 'Ad-Hoc'];
 
       const DEFAULT_CONFIG = {
         appTitle: 'Workout',
@@ -1260,6 +1260,14 @@
           gymCues: sc.gymCues && typeof sc.gymCues === 'object' ? sc.gymCues : DEFAULT_CONFIG.gymCues,
           quickAdHoc: (sc.quickAdHoc && sc.quickAdHoc.length) ? sc.quickAdHoc : DEFAULT_CONFIG.quickAdHoc,
         };
+      }
+
+      function getCategoryOrder() {
+        const srv = state.server || {};
+        const sc = srv.config || {};
+        if (Array.isArray(srv.categoryOrder) && srv.categoryOrder.length) return srv.categoryOrder;
+        if (Array.isArray(sc.categoryOrder) && sc.categoryOrder.length) return sc.categoryOrder;
+        return CAT_ORDER;
       }
 
       function hasCreds() {
@@ -1454,7 +1462,12 @@
         if (/^glute bridge$/i.test(name)) return 'timed';
         if (m === 'reps') return m;
         const cat = String(ex.category || '');
+        if (cat === 'Cardio' || cat === 'Runs') return 'cardio';
         if (/plank|hang|hold|isometric/i.test(name) && !/clamshell/i.test(name)) return 'timed';
+        if (cat === 'Heavy' || cat === 'Lower Body' || cat === 'Upper Body' || cat === 'Calves') return 'weighted';
+        if (cat === 'Foot & Ankle') return /tibialis|toe|arch|short foot/i.test(name) ? 'check' : 'weighted';
+        if (cat === 'Shoulder & Posture') return /cable|rotation|face pull|dumbbell|kettlebell|press|fly/i.test(name) && !/y-t-w|ytw/i.test(name) ? 'weighted' : 'check';
+        if (cat === 'Mobility & Rotation') return /weighted|cable|dumbbell|kettlebell|barbell|landmine/i.test(name) ? 'weighted' : 'check';
         if (cat === 'Core' || cat === 'Running Core' || /twist/i.test(name)) return 'reps';
         return 'check';
       }
@@ -2294,9 +2307,10 @@
           grouped[cat].push(ex);
         });
 
+        const catOrder = getCategoryOrder();
         const orderedCats = Object.keys(grouped).sort(function (a, b) {
-          const ia = CAT_ORDER.indexOf(a);
-          const ib = CAT_ORDER.indexOf(b);
+          const ia = catOrder.indexOf(a);
+          const ib = catOrder.indexOf(b);
           return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
         });
 
@@ -2935,7 +2949,7 @@
             entry: buildSetLogEntry(ex, draft, s, idx),
           });
           const mode = resolveMode(ex);
-          const suggested = ex.category === 'Heavy' ? 180 : (mode === 'weighted' ? 90 : 60);
+          const suggested = Number(ex.restSeconds) > 0 ? Number(ex.restSeconds) : (ex.category === 'Heavy' ? 180 : (mode === 'weighted' ? 90 : 60));
           state.timer.suggestedSec = suggested;
           if (state.prefs.autoRest) {
             window.startTimer(suggested);
@@ -3109,15 +3123,15 @@
         const key = state.todayIso + '::' + state.todayDay;
         if (!state.adHocExercises[key]) state.adHocExercises[key] = [];
         if (!getExercisesForDay(state.todayDay).some(function (e) { return e.name === found.name; })) {
-          const mode = found.category === 'Runs' ? 'cardio' : (
-            ['Heavy', 'Upper Body', 'Lower Body', 'Calves'].indexOf(found.category) !== -1 ? 'weighted' : 'check'
-          );
+          const mode = resolveMode(found);
+          const defaultSets = Number(found.defaultSets) > 0 ? Number(found.defaultSets) : (mode === 'check' || mode === 'cardio' ? 1 : 2);
           state.adHocExercises[key].push({
             category: found.category,
             name: found.name,
             estMinutes: found.estMinutes || 3,
             mode: mode,
-            defaultSets: 2,
+            defaultSets: defaultSets,
+            restSeconds: found.restSeconds || 0,
             cue: found.cue || '',
             _manual: true,
           });
@@ -3537,9 +3551,10 @@
           byCat[cat].items.push({ name: e.name, count: count, target: target });
         });
 
+        const catOrder = getCategoryOrder();
         const orderedCats = Object.keys(byCat).sort(function (a, b) {
-          const ia = CAT_ORDER.indexOf(a);
-          const ib = CAT_ORDER.indexOf(b);
+          const ia = catOrder.indexOf(a);
+          const ib = catOrder.indexOf(b);
           return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
         });
 

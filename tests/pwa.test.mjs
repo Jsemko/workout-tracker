@@ -70,6 +70,13 @@ test('index.html resolveMode routes core exercises to reps and static planks/han
   assert.equal(resolveMode({ category: 'Running Core', name: 'Split Squats', mode: 'check' }), 'reps');
   assert.equal(resolveMode({ category: 'Suggested', name: 'Chin Tucks', mode: 'check' }), 'check');
   assert.equal(resolveMode({ category: 'Heavy', name: 'Squat', mode: 'weighted' }), 'weighted');
+  assert.equal(resolveMode({ category: 'Cardio', name: 'Zone 2', mode: 'check' }), 'cardio');
+  assert.equal(resolveMode({ category: 'Mobility & Rotation', name: 'Weighted Hip Airplanes', mode: 'check' }), 'weighted');
+  assert.equal(resolveMode({ category: 'Mobility & Rotation', name: '90/90 Hip IR Lift-Offs', mode: 'check' }), 'check');
+  assert.equal(resolveMode({ category: 'Shoulder & Posture', name: 'External Cable Rotation', mode: 'check' }), 'weighted');
+  assert.equal(resolveMode({ category: 'Shoulder & Posture', name: 'Y-T-W Raises', mode: 'check' }), 'check');
+  assert.equal(resolveMode({ category: 'Foot & Ankle', name: 'Calf Raises', mode: 'check' }), 'weighted');
+  assert.equal(resolveMode({ category: 'Foot & Ankle', name: 'Tibialis Raises', mode: 'check' }), 'check');
 });
 
 test('service worker revalidates HTTP cache and UI exposes undo-weight + force-update controls', () => {
@@ -148,4 +155,12 @@ test('v2.1 date isolation: 7-day strip switches real dates and prevents cross-da
   assert.ok(html.includes('rawPayload.todayIso !== state.todayIso'), 'hydrateFromServer must discard stale payloads for other dates');
   assert.ok(html.includes('reqSeq !== activeLoadSeq'), 'loadFromServer must guard against out-of-order async responses');
   assert.ok(html.includes('applyPendingQueueToPayload'), 'pending mutations must be applied strictly to matching dates');
+});
+
+test('v2.3 sheet-driven rules: dynamic categoryOrder, restSeconds, and ad-hoc metadata', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.ok(html.includes("const APP_VERSION = 'v2.3'"), 'index.html must bump APP_VERSION to v2.3');
+  assert.ok(html.includes('function getCategoryOrder()'), 'index.html must expose dynamic getCategoryOrder helper');
+  assert.ok(html.includes('ex.restSeconds'), 'toggleSetDone must honor sheet-provided ex.restSeconds');
+  assert.ok(html.includes('found.defaultSets'), 'addSelectedAdHoc must honor sheet-provided defaultSets');
 });
