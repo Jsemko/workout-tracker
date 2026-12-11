@@ -24,13 +24,18 @@ Returns `{ "ok": true, "data": { ... } }` with:
   - `appTitle`
   - `checkinLabels`: `{ painLabel, painShort, bonusLabel, bonusShort, bonusOptions, notePlaceholder }`
   - `cardioModalities`: `string[]`
+  - `barbellBarWeight`: `number` (default `45`), `barbellExercises`: `string[]`
+  - `gyms`: `[{ id, label, tag, defaultDays, matchPatterns }]`, `gymMachineExercises`: `string[]`, `gymCues`: `{ [exercise]: { [gymId]: string } }`
   - `quickAdHoc`: `[{ name, category, mode, defaultSets, cue }]`
-- `scheduleByDay`: `{ Sunday: [...], ..., Saturday: [...] }` where each item has `{ category, name, estMinutes, target, mode: "weighted"|"check"|"cardio", defaultSets, cue }`
-- `allExercises`: catalog for the ad-hoc picker
+- `scheduleByDay`: `{ Sunday: [...], ..., Saturday: [...] }` where each item has `{ category, name, estMinutes, target, mode: "weighted"|"reps"|"timed"|"check"|"cardio", defaultSets, cue }`
+- `allExercises`: catalog for the ad-hoc picker and weekly target rollups
 - `historyByExercise`: `{ [exerciseName]: { date, sets: [{ set, weight, reps, duration, notes }] } }`
+- `exerciseHistory` *(optional)*: `{ [exerciseName]: [{ date, day, sets }] }` (last 20 sessions for progression charts)
 - `todayLogs`: already-logged rows for `todayIso`
-- `recentSessions`: last 14 active dates
-- `todayCheckIn`, `lastCheckIn`
+- `recentSessions`: last 21 active dates
+- `weeklyCounts` *(optional)*: `{ weekStartIso, weekEndIso, byExercise, byCategory }` (Mon–Sun adherence)
+- `cardioLog` *(optional)*: last 30 days of cardio entries for recovery overlay
+- `todayCheckIn`, `lastCheckIn`, `recentCheckIns` *(optional, last 30 days)*
 
 ### 2. Idempotent Sync (`action: "syncMutations"`)
 

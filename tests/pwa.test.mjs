@@ -79,3 +79,61 @@ test('service worker revalidates HTTP cache and UI exposes undo-weight + force-u
   assert.ok(html.includes('revertFromWeighted'), 'index.html must include revertFromWeighted undo handler');
   assert.ok(html.includes('forceAppUpdate'), 'index.html must expose forceAppUpdate in Settings');
 });
+
+test('v2.0 fixes: wall-clock rest timer, half-rep inputs, date/day stamping, hold stopwatch, and analytics modals', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+
+  // Date/day stamping bug fix: mutations must stamp state.todayDay, never state.selectedDay
+  assert.ok(!/day:\s*state\.selectedDay/.test(html), 'Mutations must never stamp day: state.selectedDay');
+  assert.ok(/day:\s*state\.todayDay/.test(html), 'Mutations must stamp day: state.todayDay');
+
+  // Half-rep inputs
+  assert.ok(html.includes('step="0.5" inputmode="decimal"'), 'Reps inputs must allow .5 increments on mobile keypads');
+
+  // Wall-clock rest timer + wake lock + visibility resync
+  assert.ok(html.includes('endTimeMs'), 'Rest timer must anchor to wall-clock endTimeMs');
+  assert.ok(html.includes('visibilitychange'), 'Timer & stopwatch must resync on visibilitychange');
+  assert.ok(html.includes('wakeLock'), 'Timer must support Screen Wake Lock API');
+
+  // Hold stopwatch, backfill switcher, gym switcher, progression & analytics modals
+  assert.ok(html.includes('toggleHoldTimer'), 'Timed exercises must include inline hold stopwatch');
+  assert.ok(html.includes('shiftActiveDate'), 'Header must support backfilling prior dates');
+  assert.ok(html.includes('selectGym'), 'App must support config-driven gym selector');
+  assert.ok(html.includes('openExerciseTrend'), 'App must expose per-exercise progression chart modal');
+  assert.ok(html.includes('openAnalytics'), 'App must expose weekly adherence and recovery modal');
+});
+
+test('computeBarbellPlates computes exact per-side weight and standard plate breakdown', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const fnMatch = html.match(/function computeBarbellPlates\(totalLb, barLb\)\s*\{[\s\S]*?\n      \}/);
+  assert.ok(fnMatch, 'computeBarbellPlates helper must exist in index.html');
+  const computeBarbellPlates = new Function(
+    'totalLb',
+    'barLb',
+    fnMatch[0].replace(/^function computeBarbellPlates\(totalLb, barLb\)\s*\{/, '').replace(/\}$/, '')
+  );
+
+  assert.equal(computeBarbellPlates(45, 45).text, 'Empty bar (45 lb)');
+  assert.equal(computeBarbellPlates(135, 45).text, '45/side (45)');
+  assert.equal(computeBarbellPlates(175, 45).text, '65/side (45+10+10)');
+  assert.equal(computeBarbellPlates(185, 45).text, '70/side (45+25)');
+  assert.equal(computeBarbellPlates(195, 45).text, '75/side (45+25+5)');
+  assert.equal(computeBarbellPlates(95, 45).text, '25/side (25)');
+  assert.equal(computeBarbellPlates(105, 45).text, '30/side (25+5)');
+  assert.equal(computeBarbellPlates(115, 45).text, '35/side (35)');
+  assert.equal(computeBarbellPlates(0, 45), null);
+});
+
+test('every onclick/oninput/onchange window handler referenced in index.html is bound on window', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const bound = new Set([...html.matchAll(/window\.([A-Za-z0-9_]+)\s*=/g)].map((m) => m[1]));
+  const referenced = new Set();
+  for (const m of html.matchAll(/(?:onclick|oninput|onchange)="([^"]+)"/g)) {
+    for (const call of m[1].matchAll(/(?:^|[;\s(])([a-z][A-Za-z0-9_]+)\s*\(/g)) {
+      const fn = call[1];
+      if (!['if', 'event', 'stopPropagation', 'escapeHtml', 'encodeURIComponent'].includes(fn)) referenced.add(fn);
+    }
+  }
+  const missing = [...referenced].filter((fn) => !bound.has(fn));
+  assert.deepEqual(missing, [], `Unbound DOM event handlers: ${missing.join(', ')}`);
+});
