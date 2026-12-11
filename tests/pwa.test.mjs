@@ -137,3 +137,13 @@ test('every onclick/oninput/onchange window handler referenced in index.html is 
   const missing = [...referenced].filter((fn) => !bound.has(fn));
   assert.deepEqual(missing, [], `Unbound DOM event handlers: ${missing.join(', ')}`);
 });
+
+test('v2.1 date isolation: 7-day strip switches real dates and prevents cross-day draft/log bleeding', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.ok(!html.includes('onclick="selectDay('), '7-day strip must switch real calendar dates via setActiveDate, never decoupled selectDay');
+  assert.ok(html.includes('onclick="setActiveDate(\\\''), '7-day strip must bind pills to setActiveDate(iso)');
+  assert.ok(html.includes('state.server.todayIso === state.todayIso'), 'getOrInitDraft must guard against hydrating from another date payload');
+  assert.ok(html.includes('rawPayload.todayIso !== state.todayIso'), 'hydrateFromServer must discard stale payloads for other dates');
+  assert.ok(html.includes('reqSeq !== activeLoadSeq'), 'loadFromServer must guard against out-of-order async responses');
+  assert.ok(html.includes('applyPendingQueueToPayload'), 'pending mutations must be applied strictly to matching dates');
+});

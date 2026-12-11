@@ -190,14 +190,26 @@
     }
 
     .day-pill .d-name {
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 700;
+    }
+
+    .day-pill .d-date {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--text);
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
     }
 
     .day-pill .d-min {
       font-size: 10px;
       color: var(--text-dim);
       font-variant-numeric: tabular-nums;
+    }
+
+    .day-pill.is-future {
+      opacity: 0.62;
     }
 
     .day-pill.is-today {
@@ -1072,7 +1084,7 @@
 
   <script>
     (function () {
-      const APP_VERSION = 'v2.0';
+      const APP_VERSION = 'v2.1';
       if (window.location.search && window.history && window.history.replaceState) {
         try {
           const params = new URLSearchParams(window.location.search);
@@ -1209,9 +1221,11 @@
       const state = {
         creds: initialCreds,
         server: null,
-        selectedDay: '',
+        selectedDay: dayNameForIso(initialToday),
         todayIso: initialToday,
         todayDay: dayNameForIso(initialToday),
+        dayCache: {},
+        loadingDate: '',
         workoutDrafts: {},
         adHocExercises: {},
         expandedDone: {},
@@ -1221,6 +1235,7 @@
         checkin: { pfPain: '', bodyweight: '', snacks: '', notes: '', saved: false },
         queue: loadJson(QUEUE_KEY, []),
         syncing: false,
+        flushing: false,
         syncError: null,
         connectError: '',
         connecting: false,
@@ -1509,8 +1524,9 @@
 
         const mode = resolveMode(ex);
         const hist = getHistory(ex.name);
-        const todayEntries = ((state.server && state.server.todayLogs) || [])
-          .filter(function (e) { return e.exercise === ex.name; })
+        const serverMatchesDate = Boolean(state.server && state.server.todayIso === state.todayIso);
+        const todayEntries = (serverMatchesDate ? (state.server.todayLogs || []) : [])
+          .filter(function (e) { return e.exercise === ex.name && (!e.date || e.date === state.todayIso); })
           .sort(function (a, b) { return (a.set || 0) - (b.set || 0); });
 
         let draft;
@@ -1582,6 +1598,35 @@
         return draft;
       }
 
+      function applyPendingQueueToPayload(rawPayload) {
+        if (!rawPayload || !rawPayload.todayIso) return rawPayload;
+        const iso = rawPayload.todayIso;
+        const logs = (rawPayload.todayLogs || []).slice();
+        let checkin = rawPayload.todayCheckIn ? Object.assign({}, rawPayload.todayCheckIn) : null;
+
+        state.queue.forEach(function (mut) {
+          if (!mut || !mut.type) return;
+          if (mut.type === 'upsert_log' && mut.entry && mut.entry.date === iso) {
+            const idx = logs.findIndex(function (l) { return l.entryId === mut.entry.entryId; });
+            if (idx >= 0) logs[idx] = Object.assign({}, mut.entry);
+            else logs.push(Object.assign({}, mut.entry));
+          } else if (mut.type === 'delete_log' && mut.entryId) {
+            const idx = logs.findIndex(function (l) { return l.entryId === mut.entryId; });
+            if (idx >= 0) logs.splice(idx, 1);
+          } else if (mut.type === 'upsert_checkin' && mut.checkin && mut.checkin.date === iso) {
+            checkin = Object.assign({}, mut.checkin);
+          }
+        });
+
+        return Object.assign({}, rawPayload, {
+          todayLogs: logs,
+          todayCheckIn: checkin,
+        });
+      }
+
+      let activeFlushPromise = null;
+      let activeLoadSeq = 0;
+
       function queueMutation(mut) {
         const id = mut.entryId || (mut.entry && mut.entry.entryId) || (mut.checkin && mut.checkin.entryId);
         if (id) {
@@ -1595,37 +1640,51 @@
         }
         state.queue.push(mut);
         saveJson(QUEUE_KEY, state.queue);
+        if (state.dayCache[state.todayIso]) {
+          state.dayCache[state.todayIso] = applyPendingQueueToPayload(state.dayCache[state.todayIso]);
+        }
         updateSyncPill();
         flushQueue(false);
       }
 
       async function flushQueue(manual) {
         if (!hasCreds()) {
-          openSettings();
+          if (manual) openSettings();
           return;
         }
-        if (state.syncing || state.queue.length === 0) {
+        if (activeFlushPromise) {
+          await activeFlushPromise;
+          if (state.queue.length === 0) return;
+        }
+        if (state.queue.length === 0) {
           updateSyncPill();
           return;
         }
-        state.syncing = true;
+        state.flushing = true;
         state.syncError = null;
         updateSyncPill();
         const batch = state.queue.slice();
-        try {
-          await callApi('syncMutations', { mutations: batch });
-          state.queue = state.queue.slice(batch.length);
-          saveJson(QUEUE_KEY, state.queue);
-          state.syncing = false;
-          updateSyncPill();
-          if (state.queue.length > 0) flushQueue(false);
-        } catch (err) {
-          state.syncing = false;
-          state.syncError = err && err.message ? err.message : 'Offline';
-          updateSyncPill();
-          if (manual) {
-            alert('Sync failed (saved offline): ' + state.syncError);
+        activeFlushPromise = (async function () {
+          try {
+            await callApi('syncMutations', { mutations: batch });
+            state.queue = state.queue.slice(batch.length);
+            saveJson(QUEUE_KEY, state.queue);
+            state.flushing = false;
+            updateSyncPill();
+          } catch (err) {
+            state.flushing = false;
+            state.syncError = err && err.message ? err.message : 'Offline';
+            updateSyncPill();
+            if (manual) {
+              alert('Sync failed (saved offline): ' + state.syncError);
+            }
+          } finally {
+            activeFlushPromise = null;
           }
+        })();
+        await activeFlushPromise;
+        if (state.queue.length > 0 && !state.syncError) {
+          await flushQueue(false);
         }
       }
 
@@ -1637,7 +1696,7 @@
         if (!hasCreds()) {
           pill.classList.add('pending');
           txt.textContent = 'Connect';
-        } else if (state.syncing) {
+        } else if (state.flushing || state.syncing) {
           pill.classList.add('syncing');
           txt.textContent = 'Syncing…';
         } else if (state.queue.length > 0) {
@@ -1652,11 +1711,18 @@
         }
       }
 
-      function hydrateFromServer(payload) {
+      function hydrateFromServer(rawPayload) {
+        if (!rawPayload) return;
+        if (rawPayload.todayIso && rawPayload.todayIso !== state.todayIso) {
+          return;
+        }
+        const payload = applyPendingQueueToPayload(rawPayload);
         state.server = payload;
         state.todayIso = payload.todayIso || state.todayIso || localDateIso();
         state.todayDay = payload.todayDay || dayNameForIso(state.todayIso);
-        if (!state.selectedDay) state.selectedDay = state.todayDay;
+        state.selectedDay = state.todayDay;
+        state.loadingDate = '';
+        state.dayCache[state.todayIso] = payload;
 
         if (payload.todayCheckIn) {
           state.checkin = {
@@ -1667,7 +1733,7 @@
             notes: payload.todayCheckIn.notes,
             saved: true,
           };
-        } else if (!state.checkin.saved) {
+        } else {
           state.checkin = {
             entryId: 'checkin_' + state.todayIso,
             pfPain: '',
@@ -1680,12 +1746,14 @@
 
         const schedToday = (payload.scheduleByDay[state.todayDay] || []).map(function (e) { return e.name; });
         const adHocKey = state.todayIso + '::' + state.todayDay;
-        if (!state.adHocExercises[adHocKey]) state.adHocExercises[adHocKey] = [];
+        const manualPicks = (state.adHocExercises[adHocKey] || []).filter(function (a) { return a._manual; });
+        const rebuilt = manualPicks.slice();
         (payload.todayLogs || []).forEach(function (log) {
+          if (log.date && log.date !== state.todayIso) return;
           const inSched = schedToday.indexOf(log.exercise) !== -1;
-          const inAdHoc = state.adHocExercises[adHocKey].some(function (a) { return a.name === log.exercise; });
+          const inAdHoc = rebuilt.some(function (a) { return a.name === log.exercise; });
           if (!inSched && !inAdHoc) {
-            state.adHocExercises[adHocKey].push({
+            rebuilt.push({
               category: log.category || 'Ad-Hoc',
               name: log.exercise,
               estMinutes: 3,
@@ -1695,6 +1763,7 @@
             });
           }
         });
+        state.adHocExercises[adHocKey] = rebuilt;
 
         if (state.todayIso === localDateIso()) {
           saveJson(CACHE_KEY, payload);
@@ -1707,26 +1776,40 @@
           renderSetupView();
           return;
         }
+        const reqSeq = ++activeLoadSeq;
+        const targetDate = state.todayIso || localDateIso();
         if (forceResetDrafts) {
           state.workoutDrafts = {};
         }
         state.syncing = true;
         state.syncError = null;
         updateSyncPill();
-        const targetDate = state.todayIso || localDateIso();
         try {
+          if (state.queue.length > 0 || activeFlushPromise) {
+            await flushQueue(false);
+          }
+          if (reqSeq !== activeLoadSeq || targetDate !== state.todayIso) return;
+
           const res = await callApi('getAppState', { date: targetDate });
+          if (reqSeq !== activeLoadSeq || targetDate !== state.todayIso) return;
+
           state.syncing = false;
+          if (forceResetDrafts) {
+            state.workoutDrafts = {};
+          }
           hydrateFromServer(res.data);
           updateSyncPill();
-          if (state.queue.length > 0) flushQueue(false);
         } catch (err) {
+          if (reqSeq !== activeLoadSeq) return;
           state.syncing = false;
+          state.loadingDate = '';
           state.syncError = err && err.message ? err.message : 'Network error';
           updateSyncPill();
           if (!state.server) {
             state.connectError = state.syncError;
             renderSetupView();
+          } else {
+            renderAll();
           }
         }
       }
@@ -1783,7 +1866,9 @@
         document.getElementById('timerDockWrap').classList.remove('hidden');
 
         document.getElementById('appTitle').textContent = cfg.appTitle;
-        document.getElementById('dateLabel').textContent = isBackfilling() ? 'Backfill' : '';
+        const realToday = localDateIso();
+        document.getElementById('dateLabel').textContent =
+          state.todayIso < realToday ? 'Past' : (state.todayIso > realToday ? 'Preview' : '');
         document.getElementById('scheduleSub').textContent =
           (state.server.sheetName || 'Google Sheet') + ' • ' + (state.server.scheduleColumnName || 'Schedule');
 
@@ -1797,8 +1882,6 @@
       function renderContextStrip() {
         const strip = document.getElementById('contextStrip');
         if (!strip) return;
-        const maxIso = localDateIso();
-        const atToday = state.todayIso >= maxIso;
         const backfill = isBackfilling();
         const gyms = getConfig().gyms;
         const activeGym = getActiveGym();
@@ -1818,23 +1901,35 @@
             '<button class="date-pill-btn' + (backfill ? ' is-backfill' : '') + '" onclick="openDatePicker()" title="Pick logging date">' +
               escapeHtml(formatShortDateWithWeekday(state.todayIso)) +
             '</button>' +
-            '<input id="datePickerInput" type="date" class="hidden-date-input" max="' + maxIso + '" value="' + escapeHtml(state.todayIso) + '" onchange="setActiveDate(this.value)" />' +
-            '<button class="date-nav-btn" onclick="shiftActiveDate(1)" ' + (atToday ? 'disabled' : '') + ' title="Next day" aria-label="Next day">›</button>' +
+            '<input id="datePickerInput" type="date" class="hidden-date-input" value="' + escapeHtml(state.todayIso) + '" onchange="setActiveDate(this.value)" />' +
+            '<button class="date-nav-btn" onclick="shiftActiveDate(1)" title="Next day" aria-label="Next day">›</button>' +
           '</div>' +
           gymHtml;
       }
 
       function renderDayStrip() {
         const strip = document.getElementById('dayStrip');
-        strip.innerHTML = DAYS.map(function (day, idx) {
+        const weekStart = getMondayIso(state.todayIso);
+        const realToday = localDateIso();
+        const weekIsos = [];
+        for (let i = 0; i < 7; i++) {
+          weekIsos.push(addDaysIso(weekStart, i));
+        }
+
+        strip.innerHTML = weekIsos.map(function (iso) {
+          const day = dayNameForIso(iso);
+          const shortName = day.slice(0, 3);
+          const dayNum = Number(iso.slice(8, 10));
           const list = (state.server.scheduleByDay && state.server.scheduleByDay[day]) || [];
           const mins = list.reduce(function (acc, e) { return acc + (Number(e.estMinutes) || 0); }, 0);
           const classes = ['day-pill'];
-          if (day === state.todayDay) classes.push('is-today');
-          if (day === state.selectedDay) classes.push('active');
+          if (iso === realToday) classes.push('is-today');
+          if (iso === state.todayIso) classes.push('active');
+          if (iso > realToday) classes.push('is-future');
           return (
-            '<button class="' + classes.join(' ') + '" onclick="selectDay(\'' + day + '\')">' +
-              '<span class="d-name">' + SHORT_DAYS[idx] + '</span>' +
+            '<button class="' + classes.join(' ') + '" onclick="setActiveDate(\'' + iso + '\')">' +
+              '<span class="d-name">' + shortName + '</span>' +
+              '<span class="d-date">' + dayNum + '</span>' +
               '<span class="d-min">' + mins + 'm</span>' +
             '</button>'
           );
@@ -2132,9 +2227,13 @@
           })
           .join('');
 
+        const otherDayOptions = DAYS.filter(function (d) { return d !== state.todayDay; })
+          .map(function (d) { return '<option value="' + escapeHtml(d) + '">' + escapeHtml(d) + '\'s exercises</option>'; })
+          .join('');
+
         return (
           '<section class="adhoc-card">' +
-            '<div class="adhoc-title">Add Ad-Hoc Exercise (Today Only)</div>' +
+            '<div class="adhoc-title">Add Ad-Hoc Exercise (' + escapeHtml(formatShortDate(state.todayIso)) + ' Only)</div>' +
             '<div class="quick-chips">' + chips + '</div>' +
             '<div class="adhoc-custom-row">' +
               '<select id="adhocSelect" class="select-input" style="padding:9px 10px;font-size:13px;">' +
@@ -2143,12 +2242,47 @@
               '</select>' +
               '<button class="mini-btn" style="padding:0 14px;color:var(--text);" onclick="addSelectedAdHoc()">Add</button>' +
             '</div>' +
+            '<div class="adhoc-custom-row">' +
+              '<select id="templateDaySelect" class="select-input" style="padding:8px 10px;font-size:12px;color:var(--text-muted);">' +
+                '<option value="">Shift another day\'s workout onto ' + escapeHtml(formatShortDate(state.todayIso)) + '…</option>' +
+                otherDayOptions +
+              '</select>' +
+              '<button class="mini-btn" style="padding:0 12px;" onclick="loadDayTemplateIntoActiveDate()">Load</button>' +
+            '</div>' +
           '</section>'
         );
       }
 
       function renderFeed() {
-        const exercises = getExercisesForDay(state.selectedDay);
+        const realToday = localDateIso();
+        let bannerHtml = '';
+        if (state.todayIso < realToday) {
+          bannerHtml =
+            '<div class="info-banner backfill">' +
+              '<span>Viewing past date: <strong>' + escapeHtml(formatShortDateWithWeekday(state.todayIso)) + '</strong></span>' +
+              '<button class="banner-btn" onclick="setActiveDate(localDateIso())">Today</button>' +
+            '</div>';
+        } else if (state.todayIso > realToday) {
+          bannerHtml =
+            '<div class="info-banner template">' +
+              '<span>Upcoming preview: <strong>' + escapeHtml(formatShortDateWithWeekday(state.todayIso)) + '</strong></span>' +
+              '<button class="banner-btn" onclick="setActiveDate(localDateIso())">Today</button>' +
+            '</div>';
+        }
+
+        if (state.loadingDate === state.todayIso) {
+          document.getElementById('progressCount').innerHTML = '<strong>Loading…</strong>';
+          document.getElementById('progressTime').textContent = '';
+          document.getElementById('progressFill').style.width = '0%';
+          document.getElementById('feed').innerHTML =
+            '<div class="feed">' +
+              bannerHtml +
+              '<div class="empty-state">Loading ' + escapeHtml(formatShortDateWithWeekday(state.todayIso)) + '…</div>' +
+            '</div>';
+          return;
+        }
+
+        const exercises = getExercisesForDay(state.todayDay);
         renderProgress(exercises);
 
         const grouped = {};
@@ -2178,27 +2312,11 @@
           );
         }).join('');
 
-        let bannerHtml = '';
-        if (isBackfilling()) {
-          bannerHtml +=
-            '<div class="info-banner backfill">' +
-              '<span>Backfilling <strong>' + escapeHtml(formatShortDateWithWeekday(state.todayIso)) + '</strong></span>' +
-              '<button class="banner-btn" onclick="setActiveDate(localDateIso())">Return to Today</button>' +
-            '</div>';
-        }
-        if (state.selectedDay && state.selectedDay !== state.todayDay) {
-          bannerHtml +=
-            '<div class="info-banner template">' +
-              '<span>Using <strong>' + escapeHtml(state.selectedDay) + '</strong> template • logging under ' + escapeHtml(formatShortDateWithWeekday(state.todayIso)) + '</span>' +
-              '<button class="banner-btn" onclick="backfillSelectedDay()">Backfill ' + escapeHtml(state.selectedDay.slice(0, 3)) + '</button>' +
-            '</div>';
-        }
-
         document.getElementById('feed').innerHTML =
           '<div class="feed">' +
             bannerHtml +
             renderCheckInCard() +
-            (sectionsHtml || '<div class="empty-state">No scheduled exercises on ' + escapeHtml(state.selectedDay) + '.</div>') +
+            (sectionsHtml || '<div class="empty-state">No scheduled exercises on ' + escapeHtml(state.todayDay) + '.</div>') +
             renderAdHocCard() +
           '</div>';
       }
@@ -2390,39 +2508,48 @@
 
       window.setActiveDate = function (isoDate) {
         if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return;
-        const maxIso = localDateIso();
-        const clamped = isoDate > maxIso ? maxIso : isoDate;
-        if (clamped === state.todayIso) return;
+        if (isoDate === state.todayIso) return;
         stopHoldStopwatchSilent();
-        state.todayIso = clamped;
-        state.todayDay = dayNameForIso(clamped);
+        state.todayIso = isoDate;
+        state.todayDay = dayNameForIso(isoDate);
         state.selectedDay = state.todayDay;
         state.workoutDrafts = {};
         state.expandedDone = {};
-        state.checkin = { pfPain: '', bodyweight: '', snacks: '', notes: '', saved: false };
-        renderAll();
-        loadFromServer(true);
+        state.checkin = { entryId: 'checkin_' + isoDate, pfPain: '', bodyweight: '', snacks: '', notes: '', saved: false };
+
+        if (state.dayCache[isoDate]) {
+          state.loadingDate = '';
+          hydrateFromServer(state.dayCache[isoDate]);
+          loadFromServer(false);
+        } else {
+          state.loadingDate = isoDate;
+          renderAll();
+          loadFromServer(true);
+        }
       };
 
       window.shiftActiveDate = function (deltaDays) {
         const target = addDaysIso(state.todayIso, deltaDays);
         if (!target) return;
-        if (target > localDateIso()) return;
         window.setActiveDate(target);
       };
 
-      window.backfillSelectedDay = function () {
-        if (!state.selectedDay) return;
-        const todayReal = localDateIso();
-        const targetIdx = DAYS.indexOf(state.selectedDay);
-        if (targetIdx === -1) return;
-        for (let back = 0; back < 7; back++) {
-          const cand = addDaysIso(todayReal, -back);
-          if (dayNameForIso(cand) === state.selectedDay) {
-            window.setActiveDate(cand);
-            return;
+      window.loadDayTemplateIntoActiveDate = function () {
+        const sel = document.getElementById('templateDaySelect');
+        if (!sel || !sel.value || !state.server || !state.server.scheduleByDay) return;
+        const srcDay = sel.value;
+        const srcList = state.server.scheduleByDay[srcDay] || [];
+        const key = state.todayIso + '::' + state.todayDay;
+        if (!state.adHocExercises[key]) state.adHocExercises[key] = [];
+        const existingNames = new Set(getExercisesForDay(state.todayDay).map(function (e) { return e.name; }));
+        srcList.forEach(function (ex) {
+          if (!existingNames.has(ex.name)) {
+            state.adHocExercises[key].push(Object.assign({}, ex, { _manual: true }));
+            existingNames.add(ex.name);
           }
-        }
+        });
+        sel.value = '';
+        renderFeed();
       };
 
       window.submitSetup = async function () {
@@ -2445,6 +2572,7 @@
           saveJson(CREDS_KEY, testCreds);
           state.connecting = false;
           state.workoutDrafts = {};
+          state.dayCache = {};
           closeSettings();
           hydrateFromServer(res.data);
         } catch (err) {
@@ -2529,13 +2657,13 @@
         localStorage.removeItem(QUEUE_KEY);
         state.creds = { apiUrl: '', apiToken: '' };
         state.server = null;
+        state.dayCache = {};
         state.queue = [];
         state.workoutDrafts = {};
         closeSettings();
         renderSetupView();
       };
 
-      window.selectDay = function (day) { state.selectedDay = day; renderAll(); };
       window.toggleCheckIn = function () { state.checkinOpen = !state.checkinOpen; renderFeed(); };
       window.setCheckInField = function (field, value, silent) { state.checkin[field] = value; state.checkin.saved = false; if (!silent) renderFeed(); };
 
@@ -2963,10 +3091,10 @@
       window.addQuickAdHoc = function (idx) {
         const tpl = getConfig().quickAdHoc[idx];
         if (!tpl) return;
-        const key = state.todayIso + '::' + state.selectedDay;
+        const key = state.todayIso + '::' + state.todayDay;
         if (!state.adHocExercises[key]) state.adHocExercises[key] = [];
-        if (!getExercisesForDay(state.selectedDay).some(function (e) { return e.name === tpl.name; })) {
-          state.adHocExercises[key].push(Object.assign({ estMinutes: 3 }, tpl));
+        if (!getExercisesForDay(state.todayDay).some(function (e) { return e.name === tpl.name; })) {
+          state.adHocExercises[key].push(Object.assign({ estMinutes: 3, _manual: true }, tpl));
         }
         renderFeed();
       };
@@ -2976,9 +3104,9 @@
         if (!sel || !sel.value) return;
         const found = (state.server.allExercises || []).find(function (e) { return e.name === sel.value; });
         if (!found) return;
-        const key = state.todayIso + '::' + state.selectedDay;
+        const key = state.todayIso + '::' + state.todayDay;
         if (!state.adHocExercises[key]) state.adHocExercises[key] = [];
-        if (!getExercisesForDay(state.selectedDay).some(function (e) { return e.name === found.name; })) {
+        if (!getExercisesForDay(state.todayDay).some(function (e) { return e.name === found.name; })) {
           const mode = found.category === 'Runs' ? 'cardio' : (
             ['Heavy', 'Upper Body', 'Lower Body', 'Calves'].indexOf(found.category) !== -1 ? 'weighted' : 'check'
           );
@@ -2989,6 +3117,7 @@
             mode: mode,
             defaultSets: 2,
             cue: found.cue || '',
+            _manual: true,
           });
         }
         renderFeed();
