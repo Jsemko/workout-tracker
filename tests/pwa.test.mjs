@@ -61,6 +61,8 @@ test('index.html resolveMode routes core exercises to reps and static planks/han
   const resolveMode = new Function('ex', fnMatch[0].replace(/^function resolveMode\(ex\)\s*\{/, '').replace(/\}$/, ''));
 
   assert.equal(resolveMode({ category: 'Core', name: 'Dead Bug', mode: 'check' }), 'reps');
+  assert.equal(resolveMode({ category: 'Core', name: 'Glute Bridge', mode: 'reps' }), 'timed');
+  assert.equal(resolveMode({ category: 'Core', name: 'Glute Bridge', mode: 'check' }), 'timed');
   assert.equal(resolveMode({ category: 'Core', name: 'Side Plank Clamshell', mode: 'check' }), 'reps');
   assert.equal(resolveMode({ category: 'Running Core', name: 'Copenhagen Plank', mode: 'check' }), 'timed');
   assert.equal(resolveMode({ category: 'Ad-Hoc', name: 'Dead Hangs', mode: 'check' }), 'timed');

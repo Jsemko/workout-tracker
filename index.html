@@ -1084,7 +1084,7 @@
 
   <script>
     (function () {
-      const APP_VERSION = 'v2.1';
+      const APP_VERSION = 'v2.2';
       if (window.location.search && window.history && window.history.replaceState) {
         try {
           const params = new URLSearchParams(window.location.search);
@@ -1449,8 +1449,10 @@
 
       function resolveMode(ex) {
         const m = ex.mode || 'check';
-        if (m === 'weighted' || m === 'cardio' || m === 'reps' || m === 'timed') return m;
-        const name = String(ex.name || '');
+        const name = String(ex.name || '').trim();
+        if (m === 'weighted' || m === 'cardio' || m === 'timed') return m;
+        if (/^glute bridge$/i.test(name)) return 'timed';
+        if (m === 'reps') return m;
         const cat = String(ex.category || '');
         if (/plank|hang|hold|isometric/i.test(name) && !/clamshell/i.test(name)) return 'timed';
         if (cat === 'Core' || cat === 'Running Core' || /twist/i.test(name)) return 'reps';
