@@ -411,9 +411,22 @@
 
     /* Section Headers */
     .cat-section { display: flex; flex-direction: column; gap: 8px; }
-    .cat-header { display: flex; align-items: center; justify-content: space-between; padding: 4px 2px 0; }
+    .cat-header {
+      width: 100%;
+      background: transparent;
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 4px 2px;
+      cursor: pointer;
+      font-family: inherit;
+      text-align: left;
+    }
     .cat-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+    .cat-right { display: inline-flex; align-items: center; gap: 6px; }
     .cat-count { font-size: 11px; font-weight: 600; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+    .cat-chev { font-size: 11px; color: var(--text-dim); }
 
     /* Exercise Cards */
     .ex-card {
@@ -843,9 +856,50 @@
       justify-content: center;
       flex-shrink: 0;
     }
-    .collapsed-row .ex-name { flex: 1; font-size: 14px; color: #a7f3d0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .collapsed-row .ex-name { flex: 1; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ex-card.is-done .collapsed-row .ex-name { color: #a7f3d0; }
+    .collapsed-badge {
+      min-width: 24px;
+      height: 20px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 10.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .collapsed-badge.partial { border-color: rgba(16, 185, 129, 0.45); background: var(--green-soft); color: #6ee7b7; }
     .collapsed-sum { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; flex-shrink: 0; max-width: 44%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .collapsed-chev { font-size: 11px; color: var(--text-dim); flex-shrink: 0; }
+
+    .status-toggle-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .ex-card.is-done .status-toggle-btn {
+      border-color: rgba(16, 185, 129, 0.4);
+      background: var(--green-soft);
+      color: #6ee7b7;
+    }
+    .head-chev { font-size: 10px; opacity: 0.85; }
 
     /* Clickable Progression Triggers */
     .clickable { cursor: pointer; }
@@ -1084,7 +1138,7 @@
 
   <script>
     (function () {
-      const APP_VERSION = 'v2.3';
+      const APP_VERSION = 'v2.4';
       if (window.location.search && window.history && window.history.replaceState) {
         try {
           const params = new URLSearchParams(window.location.search);
@@ -1228,7 +1282,8 @@
         loadingDate: '',
         workoutDrafts: {},
         adHocExercises: {},
-        expandedDone: {},
+        cardCollapsed: {},
+        catCollapsed: {},
         prefs: Object.assign({ autoRest: false, collapseDone: false }, loadJson(PREFS_KEY, {})),
         gymByDate: loadJson(GYM_KEY, {}),
         checkinOpen: false,
@@ -2035,8 +2090,25 @@
         );
       }
 
+      function isAllSetsComplete(ex, draft, mode) {
+        if (mode === 'cardio') return Boolean(draft.logged);
+        if (isMultiSetMode(mode) && Array.isArray(draft.sets)) {
+          return draft.sets.length > 0 && draft.sets.every(function (s) { return s.logged; });
+        }
+        return Boolean(draft.logged);
+      }
+
+      function isCardCollapsed(ex, draft, mode) {
+        if (mode !== 'cardio' && !isMultiSetMode(mode)) return false;
+        if (Object.prototype.hasOwnProperty.call(state.cardCollapsed, ex.name)) {
+          return Boolean(state.cardCollapsed[ex.name]);
+        }
+        return Boolean(state.prefs.collapseDone && isAllSetsComplete(ex, draft, mode));
+      }
+
       function summarizeDraftForCollapse(ex, draft, mode) {
         if (mode === 'cardio') {
+          if (!draft.logged) return (ex.estMinutes ? ex.estMinutes + 'm' : 'Cardio');
           const parts = [draft.modality || 'Cardio'];
           if (draft.durationMin) parts.push(draft.durationMin + 'm');
           if (draft.avgHr) parts.push(draft.avgHr + ' bpm');
@@ -2044,6 +2116,7 @@
         }
         if (isMultiSetMode(mode) && Array.isArray(draft.sets)) {
           const logged = draft.sets.filter(function (s) { return s.logged; });
+          if (!logged.length) return '0/' + draft.sets.length;
           return buildSessionSetSummary(logged);
         }
         if (draft.reps) return draft.reps + ' reps';
@@ -2058,17 +2131,25 @@
         const gymHist = getGymLastSession(ex);
         const activeGym = getActiveGym();
         const done = isExerciseComplete(ex, draft);
+        const allSetsDone = isAllSetsComplete(ex, draft, mode);
         const safeName = escapeHtml(ex.name);
         const encodedName = encodeURIComponent(ex.name);
         const cfg = getConfig();
         const effectiveCue = getEffectiveCue(ex);
 
-        if (state.prefs.collapseDone && done && !state.expandedDone[ex.name]) {
+        if (isCardCollapsed(ex, draft, mode)) {
           const sum = summarizeDraftForCollapse(ex, draft, mode);
+          const doneSets = isMultiSetMode(mode) && Array.isArray(draft.sets)
+            ? draft.sets.filter(function (s) { return s.logged; }).length
+            : (done ? 1 : 0);
+          const totalSets = isMultiSetMode(mode) && Array.isArray(draft.sets) ? draft.sets.length : 1;
+          const leadIcon = allSetsDone
+            ? '<span class="collapsed-check">✓</span>'
+            : '<span class="collapsed-badge' + (done ? ' partial' : '') + '">' + (mode === 'cardio' ? '○' : (doneSets + '/' + totalSets)) + '</span>';
           return (
-            '<article class="ex-card is-done is-collapsed" onclick="toggleDoneCardExpand(\'' + encodedName + '\')">' +
+            '<article class="ex-card' + (done ? ' is-done' : '') + ' is-collapsed" onclick="toggleCardCollapse(\'' + encodedName + '\')">' +
               '<div class="collapsed-row">' +
-                '<span class="collapsed-check">✓</span>' +
+                leadIcon +
                 '<span class="ex-name">' + safeName + '</span>' +
                 '<span class="collapsed-sum">' + escapeHtml(sum) + '</span>' +
                 '<span class="collapsed-chev">▾</span>' +
@@ -2097,7 +2178,7 @@
                   '<div class="ex-name-row"><span class="ex-name clickable" onclick="openExerciseTrend(\'' + encodedName + '\')">' + safeName + (hasAnyHist ? ' <span class="trend-arrow">↗</span>' : '') + '</span><span class="ex-time">' + (ex.estMinutes || 0) + 'm</span></div>' +
                   (lastHtml ? '<div class="ex-last clickable" onclick="openExerciseTrend(\'' + encodedName + '\')">' + lastHtml + '</div>' : '') +
                 '</div>' +
-                '<span class="status-badge">' + (done ? 'Logged ✓' : 'Cardio') + '</span>' +
+                '<button class="status-toggle-btn" onclick="toggleCardCollapse(\'' + encodedName + '\')" title="Collapse card"><span>' + (done ? 'Logged ✓' : 'Cardio') + '</span><span class="head-chev">▴</span></button>' +
               '</div>' +
               '<div class="cardio-body">' +
                 '<div class="pill-group">' + mods + '</div>' +
@@ -2187,7 +2268,7 @@
                   (effectiveCue ? '<div class="ex-cue">' + escapeHtml(effectiveCue) + '</div>' : '') +
                   (lastHtml ? '<div class="ex-last clickable" onclick="openExerciseTrend(\'' + encodedName + '\')">' + lastHtml + '</div>' : '<div class="ex-last">' + emptyLast + '</div>') +
                 '</div>' +
-                '<span class="status-badge">' + doneSets + '/' + draft.sets.length + '</span>' +
+                '<button class="status-toggle-btn" onclick="toggleCardCollapse(\'' + encodedName + '\')" title="Collapse card"><span>' + doneSets + '/' + draft.sets.length + '</span><span class="head-chev">▴</span></button>' +
               '</div>' +
               '<div class="sets-list">' + setRows + '</div>' +
               plateBarHtml +
@@ -2317,13 +2398,15 @@
         const sectionsHtml = orderedCats.map(function (cat) {
           const items = grouped[cat];
           const done = items.filter(function (ex) { return isExerciseComplete(ex, getOrInitDraft(ex)); }).length;
+          const isCatCollapsed = Boolean(state.catCollapsed[cat]);
+          const encodedCat = encodeURIComponent(cat);
           return (
-            '<section class="cat-section">' +
-              '<div class="cat-header">' +
+            '<section class="cat-section' + (isCatCollapsed ? ' is-cat-collapsed' : '') + '">' +
+              '<button class="cat-header" onclick="toggleCategoryCollapse(\'' + encodedCat + '\')" aria-expanded="' + (!isCatCollapsed) + '">' +
                 '<span class="cat-title">' + escapeHtml(cat) + '</span>' +
-                '<span class="cat-count">' + done + '/' + items.length + '</span>' +
-              '</div>' +
-              items.map(renderExerciseCard).join('') +
+                '<span class="cat-right"><span class="cat-count">' + done + '/' + items.length + '</span><span class="cat-chev">' + (isCatCollapsed ? '▸' : '▾') + '</span></span>' +
+              '</button>' +
+              (isCatCollapsed ? '' : items.map(renderExerciseCard).join('')) +
             '</section>'
           );
         }).join('');
@@ -2491,7 +2574,7 @@
         state.prefs[key] = !state.prefs[key];
         saveJson(PREFS_KEY, state.prefs);
         if (key === 'collapseDone') {
-          state.expandedDone = {};
+          state.cardCollapsed = {};
         }
         renderAll();
         const settingsModal = document.getElementById('settingsModal');
@@ -2500,9 +2583,24 @@
         }
       };
 
-      window.toggleDoneCardExpand = function (encodedName) {
+      window.toggleCardCollapse = function (encodedName) {
+        const ex = findExerciseObj(encodedName);
         const name = decodeURIComponent(encodedName);
-        state.expandedDone[name] = !state.expandedDone[name];
+        if (!ex) {
+          state.cardCollapsed[name] = !state.cardCollapsed[name];
+          renderFeed();
+          return;
+        }
+        const mode = resolveMode(ex);
+        const draft = getOrInitDraft(ex);
+        const currentlyCollapsed = isCardCollapsed(ex, draft, mode);
+        state.cardCollapsed[name] = !currentlyCollapsed;
+        renderFeed();
+      };
+
+      window.toggleCategoryCollapse = function (encodedCat) {
+        const cat = decodeURIComponent(encodedCat);
+        state.catCollapsed[cat] = !state.catCollapsed[cat];
         renderFeed();
       };
 
@@ -2530,7 +2628,8 @@
         state.todayDay = dayNameForIso(isoDate);
         state.selectedDay = state.todayDay;
         state.workoutDrafts = {};
-        state.expandedDone = {};
+        state.cardCollapsed = {};
+        state.catCollapsed = {};
         state.checkin = { entryId: 'checkin_' + isoDate, pfPain: '', bodyweight: '', snacks: '', notes: '', saved: false };
 
         if (state.dayCache[isoDate]) {
@@ -2619,7 +2718,7 @@
               '<button class="choice-pill' + (state.prefs.autoRest ? ' active' : '') + '" style="flex:0 0 auto;min-width:62px;" onclick="togglePref(\'autoRest\')">' + (state.prefs.autoRest ? 'On' : 'Off') + '</button>' +
             '</div>' +
             '<div class="pref-row">' +
-              '<div><div class="pref-title">Collapse completed cards</div><div class="pref-sub">Shrinks finished exercises to 1-line strips (tap to expand)</div></div>' +
+              '<div><div class="pref-title">Auto-collapse finished cards</div><div class="pref-sub">Collapses a workout once all sets are checked (or tap any card\'s ▴ / section header)</div></div>' +
               '<button class="choice-pill' + (state.prefs.collapseDone ? ' active' : '') + '" style="flex:0 0 auto;min-width:62px;" onclick="togglePref(\'collapseDone\')">' + (state.prefs.collapseDone ? 'On' : 'Off') + '</button>' +
             '</div>' +
           '</div>' +

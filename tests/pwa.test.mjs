@@ -159,8 +159,17 @@ test('v2.1 date isolation: 7-day strip switches real dates and prevents cross-da
 
 test('v2.3 sheet-driven rules: dynamic categoryOrder, restSeconds, and ad-hoc metadata', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  assert.ok(html.includes("const APP_VERSION = 'v2.3'"), 'index.html must bump APP_VERSION to v2.3');
+  assert.ok(/const APP_VERSION = 'v\d+\.\d+'/.test(html), 'index.html must declare semantic APP_VERSION');
   assert.ok(html.includes('function getCategoryOrder()'), 'index.html must expose dynamic getCategoryOrder helper');
   assert.ok(html.includes('ex.restSeconds'), 'toggleSetDone must honor sheet-provided ex.restSeconds');
   assert.ok(html.includes('found.defaultSets'), 'addSelectedAdHoc must honor sheet-provided defaultSets');
+});
+
+test('v2.4 per-workout collapse: supports individual card and category collapse without premature 1-of-2 collapse', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.ok(html.includes("const APP_VERSION = 'v2.4'"), 'index.html must bump APP_VERSION to v2.4');
+  assert.ok(html.includes('toggleCardCollapse'), 'individual exercise cards must expose toggleCardCollapse');
+  assert.ok(html.includes('toggleCategoryCollapse'), 'category section headers must expose toggleCategoryCollapse');
+  assert.ok(html.includes('isAllSetsComplete'), 'auto-collapse must wait until all sets on a card are logged');
+  assert.ok(html.includes('status-toggle-btn'), 'expanded multi-set/cardio cards must render clickable collapse pill');
 });
