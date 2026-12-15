@@ -1138,7 +1138,7 @@
 
   <script>
     (function () {
-      const APP_VERSION = 'v2.4';
+      const APP_VERSION = 'v2.5';
       if (window.location.search && window.history && window.history.replaceState) {
         try {
           const params = new URLSearchParams(window.location.search);
@@ -1626,7 +1626,7 @@
             note: cleanNote,
           };
         } else if (isMultiSetMode(mode)) {
-          const baseSets = ex.defaultSets && ex.defaultSets >= 2 ? ex.defaultSets : 2;
+          const baseSets = Number(ex.defaultSets) >= 1 ? Number(ex.defaultSets) : 2;
           const numSets = Math.max(
             baseSets,
             todayEntries.length,

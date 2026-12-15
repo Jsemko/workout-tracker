@@ -167,9 +167,14 @@ test('v2.3 sheet-driven rules: dynamic categoryOrder, restSeconds, and ad-hoc me
 
 test('v2.4 per-workout collapse: supports individual card and category collapse without premature 1-of-2 collapse', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  assert.ok(html.includes("const APP_VERSION = 'v2.4'"), 'index.html must bump APP_VERSION to v2.4');
   assert.ok(html.includes('toggleCardCollapse'), 'individual exercise cards must expose toggleCardCollapse');
   assert.ok(html.includes('toggleCategoryCollapse'), 'category section headers must expose toggleCategoryCollapse');
   assert.ok(html.includes('isAllSetsComplete'), 'auto-collapse must wait until all sets on a card are logged');
   assert.ok(html.includes('status-toggle-btn'), 'expanded multi-set/cardio cards must render clickable collapse pill');
+});
+
+test('v2.5 honors defaultSets=1 on weighted/reps/timed cards instead of clamping to 2', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.ok(html.includes("const APP_VERSION = 'v2.5'"), 'index.html must bump APP_VERSION to v2.5');
+  assert.ok(html.includes('Number(ex.defaultSets) >= 1 ? Number(ex.defaultSets) : 2'), 'getOrInitDraft must honor defaultSets === 1');
 });
