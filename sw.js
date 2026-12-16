@@ -1,10 +1,18 @@
-const CACHE_NAME = 'workout-pwa-shell-v10';
+const CACHE_NAME = 'workout-pwa-shell-v11';
 const SHELL_ASSETS = [
   './',
   './index.html',
+  './styles.css',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
+  './src/app.js',
+  './src/api.js',
+  './src/domain.js',
+  './src/sync.js',
+  './src/timer.js',
+  './src/charts.js',
+  './src/render.js',
 ];
 
 self.addEventListener('install', (event) => {
@@ -36,6 +44,10 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') {
+    return;
+  }
+
   const url = new URL(event.request.url);
 
   // Never intercept cross-origin API requests (Apps Script / Google endpoints)
@@ -43,8 +55,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first with HTTP revalidation (bypasses GitHub Pages 10-min max-age=600)
-  if (event.request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/')) {
+  // Network-first with HTTP revalidation for HTML, JS modules, and CSS
+  // (bypasses GitHub Pages 10-min max-age=600 so module versions stay consistent)
+  const isCodeOrDoc =
+    event.request.mode === 'navigate' ||
+    url.pathname.endsWith('.html') ||
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.css') ||
+    url.pathname.endsWith('/');
+
+  if (isCodeOrDoc) {
     event.respondWith(
       fetch(new Request(event.request.url, { cache: 'no-cache' }))
         .then((res) => {
@@ -54,7 +74,9 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(event.request).then((hit) => hit || caches.match('./index.html')))
+        .catch(() =>
+          caches.match(event.request).then((hit) => hit || (event.request.mode === 'navigate' ? caches.match('./index.html') : null))
+        )
     );
     return;
   }

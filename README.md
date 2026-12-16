@@ -1,62 +1,38 @@
-# Workout Tracker PWA
+# Workout Tracker PWA (v3.0)
 
-A lightweight, zero-dependency, installable mobile Progressive Web App (PWA) for logging hybrid strength, mobility, and cardio schedules backed by a private Google Sheet via a Google Apps Script JSON API.
+A lightweight, zero-dependency, installable mobile Progressive Web App (PWA) for logging hybrid strength, mobility, and cardio schedules backed by a private Google Sheet via a zero-PII Google Apps Script JSON API.
 
 ## Architecture
 
-- **Frontend (this public repo → GitHub Pages):** Static standalone PWA (`index.html`, `manifest.json`, `sw.js`, `icon-192.png`, `icon-512.png`). Contains **zero personal data, Sheet IDs, or API tokens** (enforced by `tests/pwa.test.mjs`).
-- **Backend (private Google Apps Script bound to your Google Sheet):** Exposes a token-gated JSON `doPost` endpoint returning schedule, exercise history, personalized UI config (`config`), and handling idempotent writes to `Log` and `Check-Ins`.
-- **Offline resilience:** Schedules and in-flight set mutations persist in `localStorage` and auto-sync when connectivity returns.
+- **Frontend (this public repo → GitHub Pages):** Modular native ES modules with zero build step (`index.html`, `styles.css`, `sw.js`, `manifest.json`, `src/{app,api,domain,sync,timer,charts,render}.js`). Contains **zero personal data, Sheet IDs, or API tokens** (enforced across all files by `tests/pwa.test.mjs`).
+- **Backend (`backend/Code.gs` → bound to your private Google Sheet):** Zero-PII token-gated JSON `doPost` API (`apiVersion: 3`). All personal UI config (`gyms`, check-in labels, cardio modalities, band options, RIR options, quick ad-hoc chips) lives in your private Sheet's `Config` tab, and all exercise rules (`Mode`, `Sets`, `Tags`, `Form Cue`, `Load Basis`, `Unilateral`) live in `Sheet1`.
+- **Single-source normalized client store:** `getAppState` returns compact columnar tuples for `Log`, `Cardio`, and `Check-Ins`. The PWA overlays in-flight offline mutations onto one canonical store so Feed, History, Trends, and Weekly Analytics stay consistent immediately and 7-day switching is instant (0ms / offline).
+- **Race-free offline sync (`src/sync.js`):** Every queued mutation receives a monotonic `_seq` acknowledged individually (preventing positional-slice data loss during in-flight edits), with debounced field editing and `visibilitychange` / `pagehide` / `online` flushing.
+
+## Google Sheet Schema (Private Workbook)
+
+- **`Sheet1` (Schedule & Exercise Catalog):** `Category | Exercise Name | Number of times a week Target | Day Of Week | Estimated time | Mode | Sets | Tags | Form Cue | Load Basis | Unilateral`
+- **`Log` (Strength, Core, Mobility):** `Entry ID | Timestamp | Date | Day | Category | Exercise | Set | Weight (lb) | Reps | Duration (s) | Notes | Gym | RIR / Feel`
+- **`Cardio` (Aerobic Sessions):** `Entry ID | Timestamp | Date | Day | Session Type | Modality | Duration (min) | Avg HR | Output / Load | Distance (mi) | HR Drift % | Gym | Notes`
+- **`Check-Ins` (Daily Recovery):** `Entry ID | Timestamp | Date | Day | Pain (0-10) | Bodyweight (lb) | Bonus Target | Notes | Readiness / Back Feel`
+- **`Config` (Private Personalization):** `Section | Key | Value | Extra 1 | Extra 2 | Extra 3`
 
 ## JSON API Contract (`doPost`)
 
-All requests use `POST` with `Content-Type: text/plain;charset=utf-8` (CORS simple request — skips `OPTIONS` preflight on Apps Script) and JSON body:
+All requests use `POST` with `Content-Type: text/plain;charset=utf-8` (CORS simple request — skips `OPTIONS` preflight on Apps Script):
 
-### 1. Fetch Boot State (`action: "getAppState"`)
+1. **`action: "getAppState"`:** `{ "token": "<API_TOKEN>", "action": "getAppState", "date": "YYYY-MM-DD" }`
+   Returns `apiVersion: 3`, `config`, `categoryOrder`, `allExercises` (with `days` / `dayModes`), compact tuple arrays `logs`, `priorLastLogs`, `cardio`, `checkIns`, plus `logsTruncated` / `windowStartIso`.
+2. **`action: "getDateSlice"`:** `{ "token": "<API_TOKEN>", "action": "getDateSlice", "date": "YYYY-MM-DD" }`
+   Targeted historical fetch when backfilling dates older than `windowStartIso`.
+3. **`action: "syncMutations"`:** Batched idempotent writes (`upsert_log`, `delete_log`, `upsert_cardio`, `delete_cardio`, `upsert_checkin`) with single-RPC bulk appends and bottom-up deletions.
 
-```json
-{ "token": "<API_TOKEN>", "action": "getAppState", "date": "2026-12-10" }
-```
+## Development & Deployment
 
-Returns `{ "ok": true, "data": { ... } }` with:
-- `sheetName`, `scheduleColumnName`, `todayIso`, `todayDay`
-- `config` *(optional, private personalization hydrated only after auth)*:
-  - `appTitle`
-  - `checkinLabels`: `{ painLabel, painShort, bonusLabel, bonusShort, bonusOptions, notePlaceholder }`
-  - `cardioModalities`: `string[]`
-  - `barbellBarWeight`: `number` (default `45`), `barbellExercises`: `string[]`
-  - `gyms`: `[{ id, label, tag, defaultDays, matchPatterns }]`, `gymMachineExercises`: `string[]`, `gymCues`: `{ [exercise]: { [gymId]: string } }`
-  - `quickAdHoc`: `[{ name, category, mode, defaultSets, cue }]`
-- `scheduleByDay`: `{ Sunday: [...], ..., Saturday: [...] }` where each item has `{ category, name, estMinutes, target, mode: "weighted"|"reps"|"timed"|"check"|"cardio", defaultSets, cue }`
-- `allExercises`: catalog for the ad-hoc picker and weekly target rollups
-- `historyByExercise`: `{ [exerciseName]: { date, sets: [{ set, weight, reps, duration, notes }] } }`
-- `exerciseHistory` *(optional)*: `{ [exerciseName]: [{ date, day, sets }] }` (last 20 sessions for progression charts)
-- `todayLogs`: already-logged rows for `todayIso`
-- `recentSessions`: last 21 active dates
-- `weeklyCounts` *(optional)*: `{ weekStartIso, weekEndIso, byExercise, byCategory }` (Mon–Sun adherence)
-- `cardioLog` *(optional)*: last 30 days of cardio entries for recovery overlay
-- `todayCheckIn`, `lastCheckIn`, `recentCheckIns` *(optional, last 30 days)*
-
-### 2. Idempotent Sync (`action: "syncMutations"`)
-
-```json
-{
-  "token": "<API_TOKEN>",
-  "action": "syncMutations",
-  "mutations": [
-    { "type": "upsert_log", "entry": { "entryId": "...", "timestamp": "...", "date": "YYYY-MM-DD", "day": "Thursday", "category": "...", "exercise": "...", "set": 1, "weight": 175, "reps": 5, "duration": "", "notes": "" } },
-    { "type": "delete_log", "entryId": "..." },
-    { "type": "upsert_checkin", "checkin": { "entryId": "checkin_YYYY-MM-DD", "timestamp": "...", "date": "YYYY-MM-DD", "day": "Thursday", "pfPain": 1, "bodyweight": "", "snacks": "Done", "notes": "" } }
-  ]
-}
-```
-
-## Making Future UI Tweaks
-
-1. Edit `index.html` (or `manifest.json` / icons). If you change static assets, bump `CACHE_NAME` in `sw.js`.
-2. Run the test suite (must pass the zero-PII guardrail before pushing):
+1. Edit files under `src/`, `styles.css`, `index.html`, or `backend/Code.gs`. Bump `CACHE_NAME` in `sw.js` when modifying cached assets.
+2. Run the full unit, contract, and zero-PII test suite:
    ```bash
-   node --test tests/pwa.test.mjs
+   node --test tests/*.test.mjs
    ```
 3. Push to `main` — GitHub Pages auto-deploys in ~30 seconds.
-4. Keep any personal form cues, custom check-in labels, or gym-specific notes strictly in your private Apps Script `Code.gs` (`PERSONAL_UI_CONFIG` / `EXERCISE_CUES`), never in this public repo.
+4. When `backend/Code.gs` changes, paste it into **Extensions → Apps Script** in your private Google Sheet and deploy a new Web App version (**Deploy → Manage deployments → Edit → New version → Deploy**).
