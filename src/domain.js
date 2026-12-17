@@ -4,7 +4,7 @@
  * Zero DOM dependencies — directly importable in Node tests.
  */
 
-export const APP_VERSION = 'v3.1';
+export const APP_VERSION = 'v3.2';
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const DEFAULT_CAT_ORDER = [

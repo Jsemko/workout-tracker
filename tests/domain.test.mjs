@@ -16,7 +16,7 @@ import {
   selectRecentSessions,
   selectWeeklyAdherence,
 } from '../src/domain.js';
-import { computeCalendarCoords } from '../src/charts.js';
+import { CARDIO_MOD_PALETTE, computeCalendarCoords, renderRecoverySvg } from '../src/charts.js';
 
 test('resolveMode honors explicit Sheet1 modes (including check and Glute Bridge override) and falls back cleanly', () => {
   // Explicit mode from Sheet1 must NEVER be overridden by name/category heuristics
@@ -216,4 +216,32 @@ test('normalizeServerPayload is idempotent when reloading a normalized baseStore
   assert.equal(reloaded.isLegacyBackend, false);
   assert.equal(selectDayLogs(reloaded, '2026-12-16').length, 1);
   assert.equal(selectDayLogs(reloaded, '2026-12-16')[0].exercise, 'Chin Tucks');
+});
+
+test('renderRecoverySvg renders 14-day aligned upright cardio bars over numbered PF and Back status squares without color collisions', () => {
+  // Modality colors must not collide with traffic-light green/amber/red status colors
+  for (const statusCol of ['#10b981', '#f59e0b', '#ef4444']) {
+    assert.ok(!CARDIO_MOD_PALETTE.includes(statusCol), `Modality palette must not collide with status color ${statusCol}`);
+  }
+
+  const svg = renderRecoverySvg(
+    '2026-12-16',
+    [
+      { date: '2026-12-10', pfPain: 0, lumbarFeel: '' },
+      { date: '2026-12-16', pfPain: 0, lumbarFeel: 'Good' },
+    ],
+    [
+      { date: '2026-12-09', modality: 'Elliptical', durationMin: 75 },
+      { date: '2026-12-13', modality: 'Elliptical', durationMin: 70 },
+    ],
+    ['Elliptical', 'Run', 'Bike', 'Other'],
+    'PF'
+  );
+
+  assert.ok(svg.includes('75m'), 'Cardio duration label must appear above upright bar');
+  assert.ok(svg.includes('70m'));
+  assert.ok(svg.includes('>0</text>'), 'Logged PF score must render inside status square');
+  assert.ok(svg.includes('>✓</text>'), 'Logged Back Good must render checkmark glyph');
+  assert.ok(svg.includes('Dec 3'), '14-day window ending Dec 16 must start on Dec 3');
+  assert.ok(svg.includes('Dec 16'));
 });

@@ -36,7 +36,7 @@ import {
   selectWeeklyAdherence,
 } from './domain.js';
 import { formatClock, holdSwButtonId } from './timer.js';
-import { renderProgressionSvg, renderRecoverySvg } from './charts.js';
+import { CARDIO_MOD_PALETTE, renderProgressionSvg, renderRecoverySvg } from './charts.js';
 
 export function plateReadoutId(exerciseName) {
   return 'plate_' + safeDomKey(exerciseName);
@@ -729,8 +729,7 @@ export function renderAnalyticsModalHtml(store, state) {
     })
     .join('');
 
-  const realToday = localDateIso();
-  const recoveryEnd = state.todayIso > realToday ? state.todayIso : realToday;
+  const recoveryEnd = localDateIso();
   const recovery = selectRecoveryWindow(store, recoveryEnd, 30);
   const painVals = recovery.checkIns
     .map((c) => (c.pfPain !== '' && c.pfPain != null ? Number(c.pfPain) : NaN))
@@ -745,10 +744,10 @@ export function renderAnalyticsModalHtml(store, state) {
   const hrVals = recovery.cardio.map((c) => Number(c.avgHr)).filter((v) => !isNaN(v) && v > 0);
   const avgCardioHr = hrVals.length ? Math.round(hrVals.reduce((a, b) => a + b, 0) / hrVals.length) + ' bpm' : '—';
 
-  const modPalette = ['#38bdf8', '#10b981', '#f59e0b', '#a78bfa', '#f472b6'];
   const legendHtml = cfg.cardioModalities
-    .map((m, i) => '<span class="legend-item"><span class="legend-dot" style="background:' + modPalette[i % modPalette.length] + '"></span>' + escapeHtml(m) + '</span>')
-    .join('');
+    .map((m, i) => '<span class="legend-item"><span class="legend-dot" style="background:' + CARDIO_MOD_PALETTE[i % CARDIO_MOD_PALETTE.length] + '"></span>' + escapeHtml(m) + '</span>')
+    .join('') +
+    '<span class="legend-item" style="margin-left:auto;color:var(--text-dim);">✓ Good · ~ Tight · ! Guarded</span>';
 
   const recentCiRows = recovery.checkIns
     .slice(-7)
@@ -791,17 +790,17 @@ export function renderAnalyticsModalHtml(store, state) {
     '</div>' +
     (adherenceHtml || '<div class="empty-state">No weekly targets configured.</div>') +
     '<div class="section-label-row" style="margin-top:6px;">' +
-      '<span class="cat-title">' + escapeHtml(cfg.checkinLabels.painShort) + ', Back &amp; Cardio (30d)</span>' +
-      '<span style="font-size:10.5px;color:var(--text-dim);">Back · Pain · Cardio</span>' +
+      '<span class="cat-title">Cardio &amp; Recovery (Last 14d)</span>' +
+      '<span style="font-size:10.5px;color:var(--text-dim);">Bars = min · Grid = ' + escapeHtml(cfg.checkinLabels.painShort) + '/Back</span>' +
     '</div>' +
     '<div class="trend-stats four-col">' +
-      '<div class="stat-tile"><span class="stat-k">Avg ' + escapeHtml(cfg.checkinLabels.painShort) + '</span><strong class="stat-v">' + escapeHtml(String(avgPain)) + '</strong></div>' +
+      '<div class="stat-tile"><span class="stat-k">Avg ' + escapeHtml(cfg.checkinLabels.painShort) + ' (30d)</span><strong class="stat-v">' + escapeHtml(String(avgPain)) + '</strong></div>' +
       '<div class="stat-tile"><span class="stat-k">Bodyweight</span><strong class="stat-v">' + escapeHtml(latestBwStr) + '</strong></div>' +
       '<div class="stat-tile"><span class="stat-k">Cardio 30d</span><strong class="stat-v">' + recovery.cardio.length + ' (' + totalCardioMin + 'm)</strong></div>' +
       '<div class="stat-tile"><span class="stat-k">Avg Z2 HR</span><strong class="stat-v">' + escapeHtml(avgCardioHr) + '</strong></div>' +
     '</div>' +
     '<div class="chart-card">' +
-      renderRecoverySvg(recoveryEnd, recovery.checkIns, recovery.cardio, cfg.cardioModalities) +
+      renderRecoverySvg(recoveryEnd, recovery.checkIns, recovery.cardio, cfg.cardioModalities, cfg.checkinLabels.painShort) +
       '<div class="legend-row">' + legendHtml + '</div>' +
     '</div>' +
     (effRows ? '<div class="cat-title" style="margin-top:4px;">Recent Cardio</div><div class="trend-list">' + effRows + '</div>' : '') +
