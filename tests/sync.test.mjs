@@ -171,3 +171,22 @@ test('legacy v2 backend translation maps upsert_cardio and delete_cardio cleanly
   const del = translateMutationForBackend({ _seq: 4, type: 'delete_cardio', entryId: 'c_1' }, true);
   assert.deepEqual(del, { type: 'delete_log', entryId: 'c_1' });
 });
+
+test('onBatchCommitted receives committed mutations before queue drains so baseStore retains flushed logs', async () => {
+  const committed = [];
+  const engine = createSyncEngine({
+    sendBatch: async () => ({ ok: true }),
+    onBatchCommitted: (batch) => committed.push(...batch),
+  });
+
+  engine.enqueue({
+    type: 'upsert_log',
+    entry: { entryId: 'log_ytw', date: '2026-12-16', day: 'Wednesday', category: 'Shoulder & Posture', exercise: 'Y-T-W Raises', set: 1 },
+  });
+  await engine.flush();
+
+  assert.equal(engine.getQueue().length, 0, 'Queue must drain to empty after sync');
+  assert.equal(committed.length, 1, 'onBatchCommitted must fire with flushed mutation');
+  assert.equal(committed[0].entry.exercise, 'Y-T-W Raises');
+  assert.equal(committed[0]._seq, undefined, 'Committed mutations must strip internal _seq');
+});

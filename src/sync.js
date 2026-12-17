@@ -67,6 +67,7 @@ export function createSyncEngine({
   sendBatch,
   isLegacyBackend = () => false,
   canSync = () => true,
+  onBatchCommitted = () => {},
   onStateChange = () => {},
   debounceMs = 500,
 }) {
@@ -180,6 +181,9 @@ export function createSyncEngine({
 
           try {
             await sendBatch(wireMutations);
+            // Commit flushed mutations into baseStore before removing them from the pending queue
+            // so the projected store never loses newly synced rows once queue drains to [].
+            onBatchCommitted(batch.map(stripInternalFields));
             // Remove ONLY the exact sequence IDs transmitted in this batch.
             // Any newer edit to the same entryId arrived with a higher `_seq` and survives!
             queue = queue.filter((m) => !sentSeqs.has(m._seq));

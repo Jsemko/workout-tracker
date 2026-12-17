@@ -16,6 +16,7 @@ import {
   localDateIso,
   mergeDateSliceIntoStore,
   normalizeServerPayload,
+  pruneStaleDrafts,
   resolveMode,
   selectDayCardio,
   selectDayCheckIn,
@@ -147,6 +148,13 @@ function hasCreds() {
   return Boolean(state.creds && state.creds.apiUrl && state.creds.apiToken);
 }
 
+function persistBaseStore(store) {
+  if (!store) return;
+  if (state.todayIso === localDateIso() || !store.isLegacyBackend) {
+    saveJson(CACHE_KEY, store);
+  }
+}
+
 const sync = createSyncEngine({
   initialQueue: loadJson(QUEUE_KEY, []),
   saveQueue: (q) => saveJson(QUEUE_KEY, q),
@@ -154,6 +162,11 @@ const sync = createSyncEngine({
   isLegacyBackend: () => Boolean(state.baseStore && state.baseStore.isLegacyBackend),
   canSync: hasCreds,
   debounceMs: 500,
+  onBatchCommitted: (committedMutations) => {
+    if (!state.baseStore || !committedMutations.length) return;
+    state.baseStore = applyMutationsToStore(state.baseStore, committedMutations);
+    persistBaseStore(state.baseStore);
+  },
   onStateChange: () => {
     updateSyncPill();
   },
@@ -524,13 +537,14 @@ function hydrateFromServer(rawPayload, { background = false } = {}) {
 
   state.baseStore = normalized;
   state.loadingDate = '';
+  // Drop stale pristine drafts (e.g. initialized from localStorage cache before background refresh)
+  // while preserving any card the user actively started editing.
+  state.workoutDrafts = pruneStaleDrafts(state.workoutDrafts);
   const store = getStore();
   syncCheckInStateFromStore(store, background);
   rebuildAdHocForDate(store);
 
-  if (state.todayIso === localDateIso() || !normalized.isLegacyBackend) {
-    saveJson(CACHE_KEY, rawPayload);
-  }
+  persistBaseStore(normalized);
   renderAll({ preserveFocus: background });
 }
 
@@ -950,6 +964,7 @@ window.toggleCheckDone = function (encodedName) {
   const draft = getOrInitDraft(store, ex);
   const activeGym = getActiveGymObj(store);
   draft.logged = !draft.logged;
+  draft._dirty = false;
   if (draft.logged) {
     sync.enqueue({
       type: 'upsert_log',
@@ -981,6 +996,7 @@ window.toggleCheckExpand = function (encodedName) {
   if (!store || !ex) return;
   const draft = getOrInitDraft(store, ex);
   draft.expanded = !draft.expanded;
+  draft._dirty = true;
   renderFeed();
 };
 
@@ -988,7 +1004,9 @@ window.setCheckDetailLocal = function (encodedName, field, value) {
   const store = getStore();
   const ex = findExerciseObj(encodedName);
   if (!store || !ex) return;
-  getOrInitDraft(store, ex)[field] = value;
+  const draft = getOrInitDraft(store, ex);
+  draft[field] = value;
+  draft._dirty = true;
 };
 
 window.updateCheckDetail = function (encodedName, field, value) {
@@ -999,6 +1017,7 @@ window.updateCheckDetail = function (encodedName, field, value) {
   const activeGym = getActiveGymObj(store);
   draft[field] = value;
   if (draft.logged) {
+    draft._dirty = false;
     sync.enqueue({
       type: 'upsert_log',
       entry: {
@@ -1017,6 +1036,8 @@ window.updateCheckDetail = function (encodedName, field, value) {
         rir: '',
       },
     });
+  } else {
+    draft._dirty = true;
   }
 };
 
@@ -1033,6 +1054,7 @@ window.convertToWeighted = function (encodedName) {
   if (existingDraft && Array.isArray(existingDraft.sets)) {
     existingDraft.mode = 'weighted';
     existingDraft.prevMode = ex._prevMode;
+    existingDraft._dirty = true;
   } else {
     delete state.workoutDrafts[draftKey(ex.name)];
   }
@@ -1118,6 +1140,8 @@ window.bumpCardWeight = function (encodedName, deltaLb) {
     if (s.logged) {
       const idx = draft.sets.indexOf(s);
       sync.enqueue({ type: 'upsert_log', entry: buildSetLogEntry(store, ex, draft, s, idx) });
+    } else {
+      draft._dirty = true;
     }
   });
   renderFeed();
@@ -1144,6 +1168,8 @@ window.setWeightBySide = function (encodedName) {
     if (s.logged) {
       const idx = draft.sets.indexOf(s);
       sync.enqueue({ type: 'upsert_log', entry: buildSetLogEntry(store, ex, draft, s, idx) });
+    } else {
+      draft._dirty = true;
     }
   });
   renderFeed();
@@ -1172,6 +1198,8 @@ window.updateSetField = function (encodedName, idx, field, value) {
       if (!latestStore || !s.logged) return null;
       return { type: 'upsert_log', entry: buildSetLogEntry(latestStore, ex, draft, s, idx) };
     });
+  } else {
+    draft._dirty = true;
   }
 };
 
@@ -1187,6 +1215,7 @@ window.toggleSetDone = function (encodedName, idx) {
     timerCtrl.stopHoldStopwatchSilent();
   }
   s.logged = !s.logged;
+  if (draft.sets.every((x) => x.logged)) draft._dirty = false;
   if (s.logged) {
     sync.enqueue({ type: 'upsert_log', entry: buildSetLogEntry(store, ex, draft, s, idx) });
     const mode = resolveMode(ex);
@@ -1212,6 +1241,7 @@ window.toggleHoldTimer = function (encodedName, idx) {
     const sec = timerCtrl.stopHoldAndReadSeconds();
     s.duration = sec;
     s.logged = true;
+    if (draft.sets.every((x) => x.logged)) draft._dirty = false;
     sync.enqueue({ type: 'upsert_log', entry: buildSetLogEntry(store, ex, draft, s, idx) });
     const rest = Number(ex.restSeconds) > 0 ? Number(ex.restSeconds) : 60;
     if (state.prefs.autoRest) timerCtrl.startTimer(rest);
@@ -1238,6 +1268,7 @@ window.addSet = function (encodedName) {
     duration: prev.duration || '',
     logged: false,
   });
+  draft._dirty = true;
   renderFeed();
 };
 
@@ -1271,11 +1302,14 @@ window.toggleExerciseRir = function (encodedName, val) {
   if (!store || !ex) return;
   const draft = getOrInitDraft(store, ex);
   draft.rir = draft.rir === val ? '' : val;
+  let synced = false;
   draft.sets.forEach((s, idx) => {
     if (s.logged) {
+      synced = true;
       sync.enqueue({ type: 'upsert_log', entry: buildSetLogEntry(store, ex, draft, s, idx) });
     }
   });
+  if (!synced) draft._dirty = true;
   renderFeed();
 };
 
@@ -1285,11 +1319,14 @@ window.selectBandOption = function (encodedName, band) {
   if (!store || !ex) return;
   const draft = getOrInitDraft(store, ex);
   draft.note = String(draft.note || '').toLowerCase() === band.toLowerCase() ? '' : band;
+  let synced = false;
   draft.sets.forEach((s, idx) => {
     if (s.logged) {
+      synced = true;
       sync.enqueue({ type: 'upsert_log', entry: buildSetLogEntry(store, ex, draft, s, idx) });
     }
   });
+  if (!synced) draft._dirty = true;
   renderFeed();
 };
 
@@ -1297,7 +1334,9 @@ window.setExerciseNoteLocal = function (encodedName, note) {
   const store = getStore();
   const ex = findExerciseObj(encodedName);
   if (!store || !ex) return;
-  getOrInitDraft(store, ex).note = note;
+  const draft = getOrInitDraft(store, ex);
+  draft.note = note;
+  draft._dirty = true;
 };
 
 window.updateExerciseNote = function (encodedName, note) {
@@ -1306,11 +1345,14 @@ window.updateExerciseNote = function (encodedName, note) {
   if (!store || !ex) return;
   const draft = getOrInitDraft(store, ex);
   draft.note = note;
+  let synced = false;
   draft.sets.forEach((s, idx) => {
     if (s.logged) {
+      synced = true;
       sync.enqueue({ type: 'upsert_log', entry: buildSetLogEntry(store, ex, draft, s, idx) });
     }
   });
+  if (synced) draft._dirty = false;
 };
 
 // Structured Cardio handlers (writes to dedicated Cardio tab in v3, translates cleanly in v2)
@@ -1330,6 +1372,8 @@ window.setCardioField = function (encodedName, field, value, silent) {
     } else {
       sync.enqueue({ type: 'upsert_cardio', entry: buildCardioEntry(store, ex, draft) });
     }
+  } else {
+    draft._dirty = true;
   }
   if (!silent) renderFeed();
 };
@@ -1340,6 +1384,7 @@ window.toggleCardioDone = function (encodedName) {
   if (!store || !ex) return;
   const draft = getOrInitDraft(store, ex);
   draft.logged = !draft.logged;
+  draft._dirty = false;
   if (draft.logged) {
     sync.enqueue({ type: 'upsert_cardio', entry: buildCardioEntry(store, ex, draft) });
   } else {

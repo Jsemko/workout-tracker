@@ -4,7 +4,7 @@
  * Zero DOM dependencies — directly importable in Node tests.
  */
 
-export const APP_VERSION = 'v3.0';
+export const APP_VERSION = 'v3.1';
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const DEFAULT_CAT_ORDER = [
@@ -385,6 +385,23 @@ export function buildScheduleByDay(allExercises, legacyScheduleByDay) {
  */
 export function normalizeServerPayload(raw) {
   if (!raw) return null;
+  if (raw._normalized === true) {
+    const config = mergeConfig(raw.config);
+    const allExercises = (raw.allExercises || []).map((e) => Object.assign({}, e));
+    const catalogByName = {};
+    allExercises.forEach((e) => { catalogByName[e.name] = e; });
+    return Object.assign({}, raw, {
+      _normalized: true,
+      config,
+      allExercises,
+      catalogByName,
+      scheduleByDay: buildScheduleByDay(allExercises, raw.scheduleByDay || null),
+      logs: (raw.logs || []).map((l) => Object.assign({}, l)),
+      priorLastLogs: (raw.priorLastLogs || []).map((l) => Object.assign({}, l)),
+      cardio: (raw.cardio || []).map((c) => Object.assign({}, c)),
+      checkIns: (raw.checkIns || []).map((c) => Object.assign({}, c)),
+    });
+  }
   const config = mergeConfig(raw.config);
   const categoryOrder = Array.isArray(raw.categoryOrder) && raw.categoryOrder.length
     ? raw.categoryOrder
@@ -412,6 +429,7 @@ export function normalizeServerPayload(raw) {
     );
 
     return {
+      _normalized: true,
       apiVersion: Number(raw.apiVersion),
       isLegacyBackend: false,
       sheetName: raw.sheetName || 'Google Sheet',
@@ -560,6 +578,7 @@ export function normalizeServerPayload(raw) {
   const checkIns = Object.values(ciByDate).sort((a, b) => a.date.localeCompare(b.date));
 
   return {
+    _normalized: true,
     apiVersion: 2,
     isLegacyBackend: true,
     sheetName: raw.sheetName || 'Google Sheet',
@@ -578,6 +597,20 @@ export function normalizeServerPayload(raw) {
     cardio,
     checkIns,
   };
+}
+
+/**
+ * Drops all non-dirty workoutDrafts when fresh server state arrives so stale
+ * drafts initialized from localStorage CACHE_KEY never shadow newly synced logs.
+ */
+export function pruneStaleDrafts(workoutDrafts) {
+  const next = {};
+  Object.keys(workoutDrafts || {}).forEach((k) => {
+    if (workoutDrafts[k] && workoutDrafts[k]._dirty) {
+      next[k] = workoutDrafts[k];
+    }
+  });
+  return next;
 }
 
 /**

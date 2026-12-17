@@ -7,6 +7,7 @@ import {
   computeEpleyE1RM,
   extractTrendPoints,
   normalizeServerPayload,
+  pruneStaleDrafts,
   resolveMode,
   selectDayCheckIn,
   selectDayLogs,
@@ -180,4 +181,39 @@ test('normalizeServerPayload adapts legacy v2 payload seamlessly before Apps Scr
   assert.equal(store.cardio[0].avgHr, 138);
   assert.equal(store.cardio[0].outputLoad, 'Resistance 15');
   assert.equal(store.checkIns.length, 1);
+});
+
+test('pruneStaleDrafts drops unedited stale cached drafts while preserving actively edited _dirty drafts', () => {
+  const drafts = {
+    '2026-12-16::Y-T-W Raises': { mode: 'check', logged: false, reps: '', duration: '', note: '' },
+    '2026-12-16::Chin Tucks': { mode: 'check', logged: false, reps: '', duration: '', note: '' },
+    '2026-12-16::Dead Bug': { mode: 'reps', sets: [{ reps: 10, logged: false }], _dirty: true },
+  };
+  const next = pruneStaleDrafts(drafts);
+  assert.equal(next['2026-12-16::Y-T-W Raises'], undefined, 'Pristine stale draft must be pruned so fresh server logs render');
+  assert.equal(next['2026-12-16::Chin Tucks'], undefined);
+  assert.ok(next['2026-12-16::Dead Bug'], 'Actively edited _dirty draft must survive background refresh');
+});
+
+test('normalizeServerPayload is idempotent when reloading a normalized baseStore from localStorage cache', () => {
+  const raw = {
+    apiVersion: 3,
+    sheetName: 'Test',
+    scheduleColumnName: 'Day Of Week',
+    categoryOrder: ['Shoulder & Posture'],
+    config: {},
+    todayIso: '2026-12-16',
+    todayDay: 'Wednesday',
+    allExercises: [{ category: 'Shoulder & Posture', name: 'Chin Tucks', estMinutes: 2, target: 2, mode: 'check', modeExplicit: true, defaultSets: 1, days: ['Wednesday'] }],
+    logs: [['l1', '2026-12-16', 'Wednesday', 'Shoulder & Posture', 'Chin Tucks', 1, '', '', '', '', 'Home', '']],
+    priorLastLogs: [],
+    cardio: [],
+    checkIns: [],
+  };
+  const first = normalizeServerPayload(raw);
+  const cached = JSON.parse(JSON.stringify(first));
+  const reloaded = normalizeServerPayload(cached);
+  assert.equal(reloaded.isLegacyBackend, false);
+  assert.equal(selectDayLogs(reloaded, '2026-12-16').length, 1);
+  assert.equal(selectDayLogs(reloaded, '2026-12-16')[0].exercise, 'Chin Tucks');
 });
