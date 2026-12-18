@@ -4,7 +4,7 @@
  * Zero DOM dependencies — directly importable in Node tests.
  */
 
-export const APP_VERSION = 'v3.2';
+export const APP_VERSION = 'v3.3';
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const DEFAULT_CAT_ORDER = [
@@ -88,6 +88,14 @@ export function dayNameForIso(isoDate) {
   if (parts.length !== 3 || parts.some(isNaN)) return DAYS[new Date().getDay()];
   const dt = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
   return DAYS[dt.getDay()];
+}
+
+export function getSundayIso(isoDate) {
+  const parts = String(isoDate || '').split('-').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return isoDate;
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  const dow = dt.getUTCDay(); // 0=Sun..6=Sat
+  return addDaysIso(isoDate, -dow);
 }
 
 export function getMondayIso(isoDate) {
@@ -861,11 +869,11 @@ export function selectRecentSessions(store, upToIso, limit = 25) {
 }
 
 /**
- * Computes Mon-Sun weekly adherence joining current Sheet1 categories (never stale Log.Category)
- * and unioning both Log and Cardio tables.
+ * Computes Sun-Sat weekly adherence (matching Google Health) joining current Sheet1 categories
+ * (never stale Log.Category) and unioning both Log and Cardio tables.
  */
 export function selectWeeklyAdherence(store, activeIso) {
-  const weekStart = getMondayIso(activeIso);
+  const weekStart = getSundayIso(activeIso);
   const weekEnd = addDaysIso(weekStart, 6);
   const exDates = {};
 

@@ -6,6 +6,7 @@ import {
   computeBarbellPlates,
   computeEpleyE1RM,
   extractTrendPoints,
+  getSundayIso,
   normalizeServerPayload,
   pruneStaleDrafts,
   resolveMode,
@@ -17,6 +18,7 @@ import {
   selectWeeklyAdherence,
 } from '../src/domain.js';
 import { CARDIO_MOD_PALETTE, computeCalendarCoords, renderRecoverySvg } from '../src/charts.js';
+import { renderDayStripHtml } from '../src/render.js';
 
 test('resolveMode honors explicit Sheet1 modes (including check and Glute Bridge override) and falls back cleanly', () => {
   // Explicit mode from Sheet1 must NEVER be overridden by name/category heuristics
@@ -244,4 +246,38 @@ test('renderRecoverySvg renders 14-day aligned upright cardio bars over numbered
   assert.ok(svg.includes('>✓</text>'), 'Logged Back Good must render checkmark glyph');
   assert.ok(svg.includes('Dec 3'), '14-day window ending Dec 16 must start on Dec 3');
   assert.ok(svg.includes('Dec 16'));
+});
+
+test('weeks run Sunday through Saturday (matching Google Health) in adherence and 7-day strip', () => {
+  // Dec 13 (Sun) .. Dec 19 (Sat) all belong to week 2026-12-13..2026-12-19; Dec 20 (Sun) starts next week
+  assert.equal(getSundayIso('2026-12-13'), '2026-12-13');
+  assert.equal(getSundayIso('2026-12-14'), '2026-12-13');
+  assert.equal(getSundayIso('2026-12-18'), '2026-12-13');
+  assert.equal(getSundayIso('2026-12-19'), '2026-12-13');
+  assert.equal(getSundayIso('2026-12-20'), '2026-12-20');
+
+  const store = normalizeServerPayload({
+    apiVersion: 3,
+    allExercises: [
+      { category: 'Cardio', name: 'Zone 2', estMinutes: 60, target: 3, mode: 'cardio', modeExplicit: true, defaultSets: 1, days: ['Sunday', 'Wednesday', 'Friday'] },
+    ],
+    logs: [],
+    cardio: [
+      ['c_sun', '2026-12-13', 'Sunday', 'Zone 2', 'Elliptical', 75, 138, '', '', '', '', ''],
+      ['c_fri', '2026-12-18', 'Friday', 'Zone 2', 'Elliptical', 60, 136, '', '', '', '', ''],
+      ['c_next_sun', '2026-12-20', 'Sunday', 'Zone 2', 'Elliptical', 60, 137, '', '', '', '', ''],
+    ],
+    checkIns: [],
+  });
+
+  // On Fri Dec 18, Sunday Dec 13 counts in THIS week (2/3), and next Sunday Dec 20 does NOT
+  const wk = selectWeeklyAdherence(store, '2026-12-18');
+  assert.equal(wk.weekStart, '2026-12-13');
+  assert.equal(wk.weekEnd, '2026-12-19');
+  assert.equal(wk.byExercise['Zone 2'], 2);
+
+  // 7-day strip starts with Sun 13 and ends with Sat 19
+  const stripHtml = renderDayStripHtml(store, '2026-12-18');
+  const dayNames = [...stripHtml.matchAll(/<span class="d-name">([^<]+)<\/span>/g)].map((m) => m[1]);
+  assert.deepEqual(dayNames, ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
 });

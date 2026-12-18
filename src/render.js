@@ -18,7 +18,7 @@ import {
   formatShortDateWithWeekday,
   getActiveGym,
   getEffectiveCue,
-  getMondayIso,
+  getSundayIso,
   isBandExercise,
   isBarbellExercise,
   isGymMachineExercise,
@@ -107,7 +107,7 @@ export function renderSetupHtml(state) {
 }
 
 export function renderDayStripHtml(store, activeIso) {
-  const weekStart = getMondayIso(activeIso);
+  const weekStart = getSundayIso(activeIso);
   const realToday = localDateIso();
   const weekIsos = [];
   for (let i = 0; i < 7; i++) weekIsos.push(addDaysIso(weekStart, i));
